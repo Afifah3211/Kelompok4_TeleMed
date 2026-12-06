@@ -3,7 +3,7 @@
 
 TeleMed (MediSync) adalah platform telemedis berbasis web yang menghubungkan pasien, dokter spesialis, dan administrator klinik. Dokter mencatat rekam medis serta resep untuk pasien; pasien dapat membaca resep dari riwayat medisnya. Aplikasi tidak memiliki akun apoteker atau pengelolaan stok farmasi.
 
-Dokumen praktikum: [Spesifikasi Arsitektur](ARCHITECTURE_SPEC.md), [DRP](recovery/DRP_RECOVERY_PLAN.md), dan [Checklist Deliverable per Pertemuan](PRAKTIKUM.md). PRD produk tersedia di [Dokumen PRD Telemedis.pdf](Dokumen%20PRD%20Telemedis.pdf).
+Dokumen praktikum: [Spesifikasi Arsitektur](ARCHITECTURE_SPEC.md), [DRP](recovery/DRP_RECOVERY_PLAN.md), [Panduan Failover Dua Laptop](FAILOVER_GUIDE.md), dan [Checklist Deliverable per Pertemuan](PRAKTIKUM.md). PRD produk tersedia di [Dokumen PRD Telemedis.pdf](Dokumen%20PRD%20Telemedis.pdf).
 
 ---
 
@@ -130,7 +130,13 @@ Untuk membandingkan origin dengan CDN, jalankan dua pengujian terpisah dari Powe
 .\run_stress.ps1 -Tag origin -Script stress_cdn.js -Mode direct
 python k6/plot_cdn.py
 ```
-Skrip CDN menguji GET aset pada 10, 100, dan 500 VU (durasi tahan default 1 menit) dan menyimpan ringkasan JSON serta dashboard HTML di `k6/results/`. Runner membatasi skenario ini sampai 500 VU. Jika `SEED_PASSWORD` di `.env` diubah, tambahkan `-SeedPassword "password-demo-anda"` pada kedua perintah. Jalankan tiap mode pada kondisi host yang serupa, dan tunggu cooldown sebelum memulai mode berikutnya.
+Skrip CDN menguji GET aset dan menyimpan ringkasan JSON serta dashboard HTML di `k6/results/`. Level yang didukung mengikuti target praktikum: 10, 100, 500, dan 1000 VU. Untuk mengurangi beban laptop aplikasi, generator k6 dapat dijalankan di laptop lain. Jika `SEED_PASSWORD` di `.env` diubah, tambahkan `-SeedPassword "password-demo-anda"` pada kedua perintah. Jalankan tiap mode pada kondisi host yang serupa, dan tunggu cooldown sebelum memulai mode berikutnya.
+
+Untuk menjalankan generator di laptop lain, gunakan `-BaseUrl http://IP_HOST:8080`. Mode CDN melewati frontend/Nginx host dan tidak perlu membuka S3. Untuk uji origin langsung dari laptop lain, pada host aplikasi isi `MINIO_ORIGIN_BIND_IP` dengan IP interface LAN pada `.env`, lalu aktifkan sementara:
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.minio-origin.yml up -d minio
+```
+Berikan `-MinioUrl http://IP_HOST:19001` ke runner. Tutup port origin setelah perbandingan selesai.
 
 ---
 
@@ -172,10 +178,11 @@ Saat database pertama kali diinisialisasi, seed data otomatis dijalankan secara 
 
 ## 🛡️ DRP & Backup Job (Aturan 3-2-1)
 
-Sistem TeleMed menerapkan strategi pencadangan data berlapis sesuai standar Aturan 3-2-1:
+Sistem TeleMed memiliki strategi pencadangan berlapis. Pemenuhan 3-2-1 baru dapat diklaim pada konfigurasi yang benar-benar mengirim salinan ke media/host berbeda dan setelah proses restore diuji:
 - **Salinan 1 (Lokal Produksi):** Volume Docker `pgdata` aktif PostgreSQL 16.
 - **Salinan 2 (Format Berbeda):** Dump logis kustom (`pg_dump -Fc`), Base Backup fisik (`pg_basebackup -Ft -z`), dan WAL streaming kontinu (`wal_archive`).
-- **Salinan 3 (Off-site Terenkripsi):** Replikasi terenkripsi AES-256-CBC ke direktori off-site terpisah pada host (`./offsite`).
+- **Salinan tambahan pada primary:** Enkripsi AES-256-CBC ke direktori `./offsite` pada host yang sama; ini tidak melindungi kehilangan host.
+- **Salinan lintas-host opsional:** Dump terenkripsi dan objek MinIO dapat dikirim ke MinIO pada laptop standby di LAN. Promosi standby dan pengalihan pengguna bersifat manual; lihat [Panduan Failover Dua Laptop](FAILOVER_GUIDE.md).
 
 ### Jadwal Otomatis (Cron Daemon)
 Container `backup` menjalankan cron daemon terisolasi:
@@ -184,6 +191,9 @@ Container `backup` menjalankan cron daemon terisolasi:
 - **Sinkronisasi WAL ke Off-site:** Setiap 5 menit (`*/5 * * * *`).
 - **Pembersihan Retensi (Cleanup):** Setiap hari pukul `02:00` WIB (lokal > 7 hari, off-site > 30 hari).
 - **Pemeriksaan Integritas Harian:** Setiap hari pukul `06:30` WIB (hasil dicatat di `/backups/check.log`).
+- **Mirror objek MinIO:** Tiap 5 menit ke volume backup lokal; jika endpoint standby diisi, dump terbaru dan objek juga dikirim ke host standby.
+
+Dump dibuat tiap enam jam, jadi RPO database yang direncanakan maksimum enam jam; sync tiap lima menit tidak memperbarui snapshot dump. Target RPO objek lima menit perlu divalidasi lewat hasil sync dan drill.
 
 ### Perintah Operasional Manual Backup:
 ```powershell
@@ -215,7 +225,7 @@ docker compose exec backup cat /backups/check.log
 
 Backend didesain sepenuhnya *stateless* sehingga dapat direplikasi secara horizontal:
 - **DNS Round-Robin Load Balancing**: Nginx frontend mengarahkan trafik `/api/` ke service `backend:8000` menggunakan resolver Docker internal `127.0.0.11` dengan TTL `valid=5s`.
-- **Autoscaler Script (`scripts/autoscale.sh`)**: Berjalan di host/WSL untuk memantau rata-rata CPU container relatif terhadap limit (`cpus: 0.5`) dan menambah/mengurangi replika antara `MIN=1` dan `MAX=5`.
+- **Autoscaler Script (`scripts/autoscale.sh`)**: Berjalan di host/WSL untuk memantau rata-rata CPU container relatif terhadap limit (`cpus: 0.5`) dan menambah/mengurangi replika. Default `MIN=1`, `MAX=2` agar ringan untuk laptop 8 GB; host lebih besar dapat menaikkan batas berdasarkan pengukuran.
 
 ### 1. Menjalankan Autoscaler di WSL:
 ```bash
@@ -234,7 +244,13 @@ Skrip demo akan mengirimkan 30 request berturut-turut ke endpoint `/api/health` 
 
 ## ⚡ Pertemuan 3 - Stress Testing
 
-Pengujian beban sistem (*Stress Testing*) dilakukan menggunakan alat uji industri **Grafana k6** bertingkat pada 4 level beban konkurensi: **10 VU**, **100 VU**, **500 VU**, dan **1000 VU**.
+Pengujian beban sistem (*Stress Testing*) dilakukan menggunakan **Grafana k6** pada empat level sesuai tugas: **10 VU**, **100 VU**, **500 VU**, dan **1000 VU**. Jalankan generator pada komputer terpisah dari host aplikasi bila ingin mengurangi persaingan CPU/RAM.
+
+Runner dapat mengakses host aplikasi di laptop lain melalui jaringan tepercaya:
+```powershell
+.\run_stress.ps1 -BaseUrl http://192.168.1.50:8080 -Levels 10,100,500,1000 -Hold 1m
+```
+Ganti alamat dengan IP LAN host aplikasi. Pastikan firewall host aplikasi mengizinkan port 8080 dari generator. Untuk konfigurasi CDN pertemuan 5, tetap gunakan pengujian khusus file dan jalankan `python k6/plot_cdn.py`.
 
 ### Prosedur Menjalankan Uji Beban
 

@@ -2,9 +2,9 @@
 
 ## Tujuan dan cakupan
 
-DRP praktikum ini menguji **pemulihan seluruh database PostgreSQL** dari dump logis. Latihan dijalankan pada satu laptop dan satu service PostgreSQL, tanpa server/VPS tambahan. Agar data aplikasi yang sedang dipakai tidak rusak, dump dipulihkan ke database uji terisolasi bernama `telemed_dr_restore_<timestamp>` pada service PostgreSQL yang sama. Database sumber `telemed` dan volume `pgdata` tidak dihapus.
+DRP praktikum memiliki dua prosedur. Restore drill database terisolasi pada satu laptop memvalidasi backup tanpa mengganggu data demo. Prosedur failover lintas-host opsional mengirim dump terenkripsi dan objek MinIO ke laptop standby; saat primary gagal, operator melakukan promosi manual.
 
-Ini adalah **full-database restore drill**, bukan uji server/host mati, high availability, failover, atau PITR berbasis WAL. Tidak ada klaim bahwa aplikasi otomatis berpindah host.
+Hasil drill yang sudah tercatat sebelumnya adalah **full-database restore ke database uji pada host yang sama**. Drill tersebut bukan uji server/host mati atau failover. Konfigurasi failover lintas-host baru dianggap terbukti setelah mengikuti [Panduan Failover](../FAILOVER_GUIDE.md), melakukan restore pada laptop kedua, dan mencatat durasi serta kehilangan data aktual. Tidak ada klaim bahwa aplikasi otomatis berpindah host.
 
 ## Arsitektur dan penyimpanan
 
@@ -14,17 +14,20 @@ Ini adalah **full-database restore drill**, bukan uji server/host mati, high ava
 | `pg_dump -Fc` di `/backups/dump` | Backup logis database tiap 6 jam dan backup manual | RPO terjadwal mengikuti dump terakhir yang dapat direstore |
 | `pg_basebackup` di `/backups/base` | Backup fisik harian | Belum digunakan dalam prosedur restore praktikum |
 | Arsip WAL di volume `wal_archive` | Menyimpan segmen WAL PostgreSQL | Arsip WAL tersedia, tetapi restore PITR dari base + WAL belum diuji |
-| Salinan terenkripsi di `./offsite` | Salinan file dump/base/WAL, AES-256-CBC | Folder berada di host yang sama; bukan offsite geografis dan tak tahan host hilang |
-| Volume MinIO `minio_data` | Menyimpan aset upload | Belum dicakup oleh backup PostgreSQL; perlu rencana backup objek tersendiri |
+| Salinan terenkripsi di `./offsite` | Salinan file dump/base/WAL, AES-256-CBC | Folder berada di host primary yang sama; sendiri tidak tahan kehilangan host |
+| Mirror MinIO pada volume `backups` | Salinan objek saat ini dari bucket aplikasi | Lokal di primary; bukan salinan versioning/policy/identity MinIO |
+| MinIO host standby (opsional) | Dump DB terenkripsi terbaru dan objek yang dimirror | Lintas-host pada LAN; hanya tersedia jika endpoint, jaringan, key, dan job sinkronisasi sehat |
 
-Jadwal yang dikonfigurasi: dump logis tiap 6 jam, base backup harian, sync file terenkripsi tiap 5 menit, retensi lokal 7 hari, retensi salinan folder 30 hari, dan pemeriksaan integritas harian. Salinan `./offsite` sebaiknya disebut **salinan lokal tambahan**, bukan pemenuhan aturan 3-2-1.
+Jadwal yang dikonfigurasi: dump logis tiap 6 jam, base backup harian, sinkronisasi objek dan pengiriman ke standby tiap 5 menit, retensi lokal 7 hari, retensi salinan folder 30 hari, dan pemeriksaan integritas harian. Sinkronisasi tiap lima menit tidak menjadikan snapshot dump lebih baru; umur snapshot database tetap mengikuti dump enam jam. RPO objek 5 menit adalah target konfigurasi yang harus dibuktikan dengan mengukur waktu sync aktual. `./offsite` sendiri adalah salinan tambahan pada host yang sama, bukan pemenuhan 3-2-1 lintas lokasi.
 
 ## Target dan cara menyatakan hasil
 
 | Ukuran | Target praktikum | Interpretasi |
 |---|---:|---|
-| RTO | ≤ 5 menit untuk restore dump penuh ke database uji | Ukur dari mulai pembuatan database pemulihan sampai pemeriksaan tabel dan jumlah baris selesai. Catat nilai aktual; jangan menganggap target tercapai sebelum pengukuran. |
-| RPO | ≤ 6 jam untuk skenario memakai dump terjadwal | Perkiraan berdasarkan jadwal dump, bukan jaminan. Verifikasi umur dan keberhasilan dump yang dipakai. |
+| RTO failover lintas-host | Target awal ≤ 30 menit (manual) | Ukur sejak primary dinyatakan gagal sampai aplikasi standby dapat dipakai dan validasi selesai. Belum terbukti sebelum drill di host kedua. |
+| RTO restore drill lokal | Target ≤ 5 menit | Hanya mengukur restore dan validasi database uji pada host yang sama; tidak mewakili pemulihan seluruh layanan. |
+| RPO database | Target sekitar 6 jam ditambah durasi dump/sinkronisasi | Berdasarkan jadwal dump, bukan jaminan. Jika job gagal, RPO bertambah; verifikasi umur dump terenkripsi terakhir di standby. |
+| Objek MinIO | Sinkronisasi dijadwalkan tiap 5 menit | Target interval job, bukan jaminan; hitung kehilangan berdasarkan waktu sinkronisasi terakhir yang sukses saat drill. |
 | RPO latihan restore | 0 perubahan relatif terhadap dump yang baru dibuat | Berlaku hanya karena dump latihan dibuat segera sebelum restore drill; bukan RPO produksi dan bukan bukti PITR. |
 
 `archive_timeout=60s` bukan bukti RPO 60 detik. RPO sekecil itu hanya boleh diklaim setelah pemulihan dari base backup dan seluruh rangkaian WAL diuji sampai target waktu.
@@ -63,4 +66,4 @@ Database pemulihan akan bernama `telemed_dr_restore_<timestamp>`. Hapus database
 - Waktu dump tercatat; RPO latihan dilabeli relatif terhadap dump latihan. RPO terjadwal dilaporkan terpisah.
 - Screenshot: service Compose sehat, log pembuatan dump, tahap restore, hasil validasi, durasi/RTO, dan (opsional) database hasil restore di pgAdmin.
 
-DRP yang berjalan saat ini memiliki **backup otomatis dan restore yang dipicu manual**. Ia tidak mendeteksi bencana lalu memulihkan layanan sendiri. Jika seluruh host rusak, salinan lokal `./offsite` dapat ikut hilang; skenario itu berada di luar cakupan uji praktikum ini.
+Backup otomatis dijalankan oleh cron. Restore dan promosi host standby dipicu operator secara manual; sistem tidak mendeteksi bencana, memutus primary, atau mengalihkan alamat pengguna sendiri. Untuk simulasi host mati gunakan prosedur [Panduan Failover](../FAILOVER_GUIDE.md), lalu ukur RTO dari outage sampai validasi aplikasi di standby. Jangan klaim RTO/RPO tercapai sebelum drill lintas-host berhasil. Dump database pada konfigurasi ini berjarak enam jam, sehingga target konservatif database adalah RPO hingga enam jam; mirror objek memiliki target lima menit jika sinkronisasi sukses.

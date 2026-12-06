@@ -1,0 +1,6 @@
+# Optional benchmark-only override. Exposes MinIO's S3 API to a trusted LAN
+# so a remote k6 generator can measure origin latency. Remove after the test.
+services:
+  minio:
+    ports:
+      - "${MINIO_ORIGIN_BIND_IP:-127.0.0.1}:19001:9000"

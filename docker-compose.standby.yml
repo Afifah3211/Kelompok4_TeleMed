@@ -1,0 +1,6 @@
+# Optional override on the standby laptop only. Exposes S3 ingress on LAN port 19000.
+# Restrict access to the trusted LAN using DR_STANDBY_BIND_IP and the host firewall.
+services:
+  minio:
+    ports:
+      - "${DR_STANDBY_BIND_IP:-0.0.0.0}:19000:9000"

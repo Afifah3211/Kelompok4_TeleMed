@@ -19,7 +19,9 @@ Browser :8080 -> frontend (Nginx + React SPA)
 backup -> PostgreSQL; arsip WAL -> volume wal_archive
 ```
 
-Semua service berjalan pada jaringan Docker Compose `telemed_net`. PostgreSQL tidak dipublikasikan ke host di Compose utama; profile pengembangan memetakannya ke `127.0.0.1:5433`. Data database, backup, WAL, dan objek MinIO disimpan pada named volume. Direktori `./offsite` adalah salinan terenkripsi pada host yang sama dan perlu disinkronkan ke media berbeda untuk perlindungan kehilangan host.
+Mode normal menjalankan service pada satu host melalui jaringan Docker Compose `telemed_net`. Backend FastAPI stateless dapat direplikasi di belakang Nginx. PostgreSQL, MinIO, dan Nginx masing-masing tetap satu instance pada host tersebut. PostgreSQL tidak dipublikasikan ke host di Compose utama; profile pengembangan memetakannya ke `127.0.0.1:5433`.
+
+Mode DR opsional menggunakan host standby terpisah. Backup job primary mengirim dump PostgreSQL terenkripsi dan mirror objek MinIO ke S3 API MinIO standby. Saat primary gagal, operator mengisolasi primary, menjalankan restore database dan objek pada standby, lalu menaikkan backend/frontend. Ini adalah failover manual tanpa quorum, fencing otomatis, atau replikasi database sinkron. Detail dan batasannya ada di [Panduan Failover](FAILOVER_GUIDE.md).
 
 ## Tanggung jawab layanan
 
@@ -28,8 +30,8 @@ Semua service berjalan pada jaringan Docker Compose `telemed_net`. PostgreSQL ti
 | frontend | Build dan sajikan React; reverse proxy API dan gambar chat | Port 8080 |
 | backend | REST API, JWT/RBAC, audit, pesan chat, metadata DB, akses MinIO | Stateless; bisa direplikasi |
 | db | PostgreSQL 16, data klinis, WAL archive | `pgdata`, `wal_archive` |
-| backup | Dump logis, base backup, off-site encryption, retensi | `backups`, `./offsite`, Docker secret |
-| minio | Penyimpanan objek gambar chat | `minio_data`; UI/API loopback host |
+| backup | Dump logis, base backup, off-site encryption, retensi, mirror objek MinIO dan pengiriman standby opsional | `backups`, `./offsite`, Docker secret |
+| minio | Penyimpanan objek gambar chat; mode standby menerima salinan objek dan dump terenkripsi | `minio_data`; UI/API loopback di mode dev, port LAN 19000 hanya pada mode standby |
 
 ## Ketersediaan, keamanan, dan pemulihan
 
@@ -42,4 +44,4 @@ Semua service berjalan pada jaringan Docker Compose `telemed_net`. PostgreSQL ti
 
 ## Batasan rancangan praktikum
 
-Compose menjalankan semua container pada satu host sehingga replikasi backend bukan high availability lintas host. Cache CDN Nginx bersifat lokal pada instance frontend. `./offsite` pada host yang sama bukan off-site geografis. RTO/RPO harus dilaporkan berdasarkan hasil eksperimen, bukan hanya target dokumen.
+Mode normal tetap satu host sehingga replikasi backend membantu kapasitas dan toleransi kegagalan container backend, bukan kegagalan host. Cache CDN Nginx bersifat lokal pada instance frontend. Host standby adalah opsi untuk latihan pemulihan lintas host; operator harus mempromosikannya manual. `./offsite` pada primary sendiri bukan salinan lintas host. RTO/RPO harus dilaporkan berdasarkan hasil eksperimen, bukan hanya target dokumen.

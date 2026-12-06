@@ -31,6 +31,7 @@ skipped_count=0
 encrypt_file() {
   local src="$1"
   local dest_enc="$2"
+  local tmp_enc="${dest_enc}.tmp.$$"
 
   if [ ! -f "$src" ]; then
     return 0
@@ -46,13 +47,17 @@ encrypt_file() {
   dest_dir=$(dirname "$dest_enc")
   mkdir -p "$dest_dir"
 
+  # Enkripsi ke nama sementara lalu rename atomik, agar proses sync standby
+  # tidak dapat mengirim dump yang baru terenkripsi sebagian.
+  rm -f "$tmp_enc"
   # Enkripsi dengan AES-256-CBC, PBKDF2, dan Salt
   # Password dibaca langsung dari file secret tanpa pernah dicetak ke console / log
-  if openssl enc -aes-256-cbc -pbkdf2 -salt -in "$src" -out "$dest_enc" -pass "file:$KEY_FILE" 2>/dev/null; then
+  if openssl enc -aes-256-cbc -pbkdf2 -salt -in "$src" -out "$tmp_enc" -pass "file:$KEY_FILE" 2>/dev/null && [ -s "$tmp_enc" ]; then
+    mv -f "$tmp_enc" "$dest_enc"
     encrypted_count=$((encrypted_count + 1))
   else
     log "ERROR: Gagal mengenkripsi $src ke $dest_enc!"
-    rm -f "$dest_enc"
+    rm -f "$tmp_enc"
     return 1
   fi
 }

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Send latest encrypted logical dump and chat objects to a second host's MinIO.
+set -euo pipefail
+
+if [ -f /etc/environment ]; then
+  export $(grep -E '^(MINIO_|DR_STANDBY_|TZ|PATH)' /etc/environment | xargs -d '\n') 2>/dev/null || true
+fi
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [SyncStandby] $*"; }
+
+if [ -z "${DR_STANDBY_ENDPOINT:-}" ]; then
+  exit 0
+fi
+
+KEY_FILE=/run/secrets/backup_key
+if [ ! -s "$KEY_FILE" ]; then
+  log "ERROR: backup encryption key is missing."
+  exit 1
+fi
+
+endpoint="$DR_STANDBY_ENDPOINT"
+case "$endpoint" in http://*|https://*) ;; *) endpoint="http://$endpoint" ;; esac
+bucket="${DR_STANDBY_BUCKET:-telemed-dr-backups}"
+scheme=http
+[ "${MINIO_USE_SSL:-false}" = "true" ] && scheme=https
+
+mc alias set telemed-primary "$scheme://${MINIO_ENDPOINT:-minio:9000}" \
+  "${MINIO_ACCESS_KEY:-minioadmin}" "${MINIO_SECRET_KEY:-minioadmin123}" >/dev/null
+mc alias set telemed-standby "$endpoint" \
+  "${DR_STANDBY_ACCESS_KEY:-minioadmin}" "${DR_STANDBY_SECRET_KEY:-minioadmin123}" >/dev/null
+mc mb --ignore-existing "telemed-standby/$bucket" >/dev/null
+
+# Use the newest completed encrypted dump. The dump cadence defines the DB RPO;
+# syncing it every 5 minutes does not make the database snapshot newer.
+latest="$(find /offsite/dump -maxdepth 1 -type f -name 'telemed_*.dump.enc' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-)"
+if [ -n "$latest" ] && [ -s "$latest" ]; then
+  mc cp "$latest" "telemed-standby/$bucket/database/latest.dump.enc" >/dev/null
+else
+  log "Belum ada dump terenkripsi; file database dilewati."
+fi
+
+# Object mirror transfers current object data, not bucket policies/version history.
+mc mirror --overwrite "telemed-primary/${MINIO_BUCKET:-telemed-files}" \
+  "telemed-standby/$bucket/minio-files"
+log "Salinan dump terenkripsi dan objek MinIO selesai dikirim ke standby."

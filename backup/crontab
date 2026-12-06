@@ -16,3 +16,9 @@
 # 5. Pemeriksaan harian integritas backup tiap pukul 06:30 WIB
 30 6 * * * root /scripts/check_daily.sh >> /proc/1/fd/1 2>&1
 
+# 6. Salin objek MinIO ke volume backup lokal tiap 5 menit
+*/5 * * * * root /scripts/sync_minio.sh >> /proc/1/fd/1 2>&1
+
+# 7. Jika DR_STANDBY_ENDPOINT diisi, kirim backup DB terenkripsi dan objek MinIO ke host standby
+*/5 * * * * root /scripts/sync_standby.sh >> /proc/1/fd/1 2>&1
+

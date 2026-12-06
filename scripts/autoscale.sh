@@ -9,14 +9,14 @@
 #   ./scripts/autoscale.sh
 #
 # Atur lewat environment variable, contoh:
-#   MIN=1 MAX=5 UP=60 DOWN=20 INTERVAL=10 ./scripts/autoscale.sh
+#   MIN=1 MAX=2 UP=60 DOWN=20 INTERVAL=10 ./scripts/autoscale.sh
 # Hasil dicatat ke autoscale.log (CSV) -> bisa dibuat grafik buat laporan.
 # ============================================================
 set -u
 
 SERVICE="${SERVICE:-backend}"
 MIN="${MIN:-1}"                 # replika minimum
-MAX="${MAX:-5}"                 # replika maksimum
+MAX="${MAX:-2}"                 # default ringan untuk laptop 8 GB; bisa dioverride
 UP="${UP:-60}"                  # scale OUT jika rata-rata CPU > UP %
 DOWN="${DOWN:-20}"              # scale IN  jika rata-rata CPU < DOWN %
 INTERVAL="${INTERVAL:-10}"      # detik antar pengecekan

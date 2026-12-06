@@ -10,6 +10,8 @@ param(
   [string]$Tag    = "noscale",
   [string]$Script = "stress.js",
   [string]$Mode   = "cdn",
+  [string]$BaseUrl = "http://frontend",
+  [string]$MinioUrl = "http://minio:9000",
   [string]$SeedPassword = "medisync2026",
   [int[]]$Levels  = @(10, 100, 500, 1000),
   [string]$Hold   = "1m",
@@ -18,28 +20,33 @@ param(
 
 New-Item -ItemType Directory -Force -Path "k6/results" | Out-Null
 $k6dir = (Resolve-Path "k6").Path
-
-# CDN test: batasi ke 3 level (file statis lebih ringan dari API)
-if ($Script -eq "stress_cdn.js") {
-  if ($Levels -contains 1000) {
-    Write-Host "CDN stress test: membatasi ke 10, 100, 500 VU (file statis lebih cepat)" -ForegroundColor Yellow
-    $Levels = @(10, 100, 500)
-  }
+$allowedLevels = @(10, 100, 500, 1000)
+$invalidLevels = @($Levels | Where-Object { $_ -notin $allowedLevels })
+if ($invalidLevels.Count -gt 0) {
+  throw "Level VU harus mengikuti target praktikum: 10, 100, 500, 1000. Nilai tidak valid: $($invalidLevels -join ', ')"
 }
 
 foreach ($v in $Levels) {
   Write-Host "`n===== $Tag : $v VU | Script: $Script =====" -ForegroundColor Cyan
-  docker run --rm --network telemed_net `
-    -v "${k6dir}:/k6" `
-    -e BASE_URL=http://frontend `
-    -e MINIO_URL=http://minio:9000 `
-    -e MINIO_BUCKET=telemed-files `
-    -e MODE=$Mode `
-    -e SEED_PASSWORD=$SeedPassword `
-    -e VUS=$v -e TAG=$Tag -e HOLD=$Hold `
-    -e K6_WEB_DASHBOARD=true `
-    -e K6_WEB_DASHBOARD_EXPORT="/k6/results/${Tag}_${v}vu.html" `
-    grafana/k6 run /k6/$Script
+  $dockerArgs = @("run", "--rm")
+  if ($BaseUrl -eq "http://frontend") {
+    $dockerArgs += @("--network", "telemed_net")
+  }
+  $dockerArgs += @(
+    "-v", "${k6dir}:/k6",
+    "-e", "BASE_URL=$BaseUrl",
+    "-e", "MINIO_URL=$MinioUrl",
+    "-e", "MINIO_BUCKET=telemed-files",
+    "-e", "MODE=$Mode",
+    "-e", "SEED_PASSWORD=$SeedPassword",
+    "-e", "VUS=$v",
+    "-e", "TAG=$Tag",
+    "-e", "HOLD=$Hold",
+    "-e", "K6_WEB_DASHBOARD=true",
+    "-e", "K6_WEB_DASHBOARD_EXPORT=/k6/results/${Tag}_${v}vu.html",
+    "grafana/k6", "run", "/k6/$Script"
+  )
+  & docker @dockerArgs
   Write-Host "Selesai $v VU. Istirahat $CooldownSec detik biar sistem adem..." -ForegroundColor Yellow
   Start-Sleep -Seconds $CooldownSec
 }

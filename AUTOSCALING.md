@@ -51,7 +51,7 @@ Mekanisme penskalaan horizontal pada sistem ini memanfaatkan tiga pilar utama:
 │           AUTOSCALER HOST DAEMON (`scripts/autoscale.sh`)             │
 │ - Hitung rata-rata CPU % relatif terhadap limit container (0.5 core)  │
 │ - Threshold: Scale-out > 60%, Scale-in < 20%                          │
-│ - Menjaga replika antara MIN=1 dan MAX=5                              │
+│ - Default laptop ringan: MIN=1 dan MAX=2; dapat dioverride di host besar│
 │ - Log aktivitas ke `autoscale.log` (CSV)                              │
 └───────────────────────────────────────────────────────────────────────┘
 ```
@@ -66,7 +66,7 @@ Konfigurasi autoscaler dapat diatur melalui environment variable saat menjalanka
 |---|---|---|---|
 | `SERVICE` | `backend` | String | Nama service Docker Compose yang dipantau dan diskalakan. |
 | `MIN` | `1` | Integer | Jumlah replika minimum (batas bawah scale-in). |
-| `MAX` | `5` | Integer | Jumlah replika maksimum (batas atas scale-out). |
+| `MAX` | `2` | Integer | Jumlah replika maksimum default agar tetap ringan pada laptop 8 GB. Pada host yang lebih kuat, nilai dapat dinaikkan setelah pengukuran kapasitas. |
 | `UP` | `60` | Persen (`%`) | Ambang batas rata-rata CPU container untuk memicu **scale-out** (`+1 replika`). |
 | `DOWN` | `20` | Persen (`%`) | Ambang batas rata-rata CPU container untuk memicu **scale-in** (`-1 replika`). |
 | `INTERVAL` | `10` | Detik | Frekuensi polling metrik CPU dari `docker stats`. |
@@ -99,7 +99,7 @@ chmod +x scripts/*.sh
 
 ### Menjalankan dengan Parameter Kustom
 ```bash
-MIN=2 MAX=5 UP=70 DOWN=25 INTERVAL=5 COOLDOWN=30 ./scripts/autoscale.sh
+MIN=1 MAX=2 UP=70 DOWN=25 INTERVAL=5 COOLDOWN=30 ./scripts/autoscale.sh
 ```
 
 ---

@@ -1,3 +1,5 @@
+FROM pgsty/mc:RELEASE.2026-11-09T00-00-00Z AS minio_client
+
 FROM postgres:16
 
 # Install cron, openssl (AES-256), rsync, dan tzdata
@@ -8,6 +10,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tzdata \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+
+# MinIO Client dipakai untuk membackup bucket dan mengirim salinan ke host standby.
+COPY --from=minio_client /usr/bin/mc /usr/local/bin/mc
 
 # Atur timezone Asia/Jakarta (WIB)
 ENV TZ=Asia/Jakarta
