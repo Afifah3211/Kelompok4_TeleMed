@@ -15,7 +15,8 @@ PGHOST="${PGHOST:-db}"
 PGPORT="${PGPORT:-5432}"
 PGUSER="${PGUSER:-telemed_admin}"
 PGDATABASE="${PGDATABASE:-telemed}"
-export PGPASSWORD="${PGPASSWORD:-medisync2026}"
+: "${PGPASSWORD:?PGPASSWORD harus dikonfigurasi di environment backup}"
+export PGPASSWORD
 
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] [BaseBackup] $*"

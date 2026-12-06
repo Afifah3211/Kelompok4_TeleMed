@@ -39,8 +39,8 @@ export default function AuthView() {
   const handleFillDemo = (demoEmail, demoRole) => {
     setAuthMode('login');
     setEmail(demoEmail);
-    setPassword('medisync2026');
-    showToast(`Form diisi kredensial ${demoRole}. Klik 'Masuk' untuk melanjutkan.`, 'info');
+    setPassword('');
+    showToast(`Username akun demo ${demoRole} diisi. Masukkan kata sandinya untuk melanjutkan.`, 'info');
   };
 
   const handleSubmit = async (e) => {
@@ -95,8 +95,8 @@ export default function AuthView() {
   const handleGoogleLogin = () => {
     setAuthMode('login');
     setEmail('budi@email.com');
-    setPassword('medisync2026');
-    showToast('Kredensial SSO terisi: budi@email.com. Klik "Masuk" untuk verifikasi.', 'info');
+    setPassword('');
+    showToast('Username demo pasien diisi. Masukkan kata sandi akun untuk melanjutkan.', 'info');
   };
 
   return (

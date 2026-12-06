@@ -79,9 +79,9 @@ Sistem diorkestrasi menggunakan **Docker Compose** pada satu jaringan terisolasi
 - Port host **8080** bebas dan dapat digunakan.
 
 ### 1. Inisialisasi Kunci Rahasia
-Salin template environment, ganti `JWT_SECRET` dengan nilai acak (minimal 32 karakter), lalu buat Docker secret backup. Jangan commit `.env` atau `secrets/`:
+Salin template environment, lalu ganti placeholder untuk password PostgreSQL, password seed, secret MinIO, dan `JWT_SECRET` dengan nilai acak milik sendiri. `PGPASSWORD` harus sama dengan `POSTGRES_PASSWORD`. Backend menolak placeholder yang belum diganti. Buat juga Docker secret backup. Jangan commit `.env` atau `secrets/`:
 ```powershell
-# PowerShell: salin template, lalu edit .env dan ganti JWT_SECRET.
+# PowerShell: salin template, lalu ganti semua nilai REPLACE_WITH_* di .env.
 Copy-Item .env.example .env
 New-Item -ItemType Directory -Force secrets | Out-Null
 # Buat key acak untuk enkripsi backup (contoh PowerShell):
@@ -163,7 +163,7 @@ Di pgAdmin Windows, daftarkan server **sekali** melalui **Register → Server**.
 
 ## 👥 Akun Demo & Hak Akses (RBAC)
 
-Saat database pertama kali diinisialisasi, seed data otomatis dijalankan secara idempoten dan aman konkurensi (`pg_advisory_lock`). Password untuk seluruh akun demo dikonfigurasikan melalui variabel `SEED_PASSWORD` pada berkas `.env` (default: `medisync2026`).
+Saat database pertama kali diinisialisasi, seed data otomatis dijalankan secara idempoten dan aman konkurensi (`pg_advisory_lock`). Password akun demo ditentukan sendiri melalui `SEED_PASSWORD` di `.env`; repositori tidak menyediakan password demo tetap. Gunakan nilai yang sama untuk login seluruh akun seed.
 
 | Role | Username / Email | Keterangan & Hak Akses |
 |---|---|---|

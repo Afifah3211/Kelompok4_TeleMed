@@ -14,9 +14,11 @@ log "Memulai inisialisasi Backup Job daemon..."
 
 # Pastikan direktori volume lokal & offsite siap (termasuk pitr untuk backend)
 mkdir -p /backups/dump /backups/base /backups/pitr /backups/minio /offsite/dump /offsite/base /offsite/wal /wal_archive
-# Backend membutuhkan akses tulis ke direktori snapshot PITR pada volume backups.
-# Volume wal_archive dipasang read-only; jangan chmod volume tersebut.
-chmod -R 777 /backups
+# Backend memakai GID 10001 untuk menulis snapshot PITR. Beri akses hanya
+# kepada owner dan grup bersama, dan pertahankan grup pada subdirektori baru.
+chgrp -R 10001 /backups
+chmod -R g+rwX,o-rwx /backups
+find /backups -type d -exec chmod g+s {} +
 
 # Ekspor environment variables ke /etc/environment agar dapat dibaca oleh proses cron
 log "Mengekspor variabel lingkungan PG* & TZ ke /etc/environment..."

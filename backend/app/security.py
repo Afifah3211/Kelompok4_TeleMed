@@ -14,7 +14,9 @@ security_scheme = HTTPBearer(auto_error=False)
 
 
 def _hash_password_sync(password: str) -> str:
-    salt = bcrypt.gensalt(rounds=10)
+    # Cost 12 meningkatkan ketahanan terhadap brute force. Verifikasi hash
+    # lama tetap kompatibel karena cost tersimpan di dalam hash bcrypt.
+    salt = bcrypt.gensalt(rounds=12)
     return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
 
 

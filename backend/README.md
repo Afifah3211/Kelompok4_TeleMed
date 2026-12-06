@@ -4,7 +4,8 @@ Backend layanan telemedis TeleMed (Kelompok 4) dibangun dengan Python 3.12, Fast
 
 ## Arsitektur & Keamanan
 - **Autentikasi**: JWT (HS256) dengan payload `sub` (user_id), `role`, `pid` (profile ID), dan `exp`.
-- **Password**: Hashing asinkron menggunakan `bcrypt` langsung (cost 10) dieksekusi via `asyncio.to_thread`.
+- **Password**: Hashing asinkron menggunakan `bcrypt` (cost 12) dieksekusi via `asyncio.to_thread`. Hash lama tetap dapat diverifikasi.
+- **Secrets**: `PGPASSWORD`, `SEED_PASSWORD`, `MINIO_ACCESS_KEY`, dan `MINIO_SECRET_KEY` wajib disediakan melalui environment; backend tidak memiliki kredensial bawaan.
 - **Database Pooling**: `psycopg_pool.AsyncConnectionPool` dengan `row_factory=dict_row` dan query terparameterisasi (`%s`).
 - **Audit Logging**: Semua aktivitas penting (`LOGIN`, `CREATE`, `UPDATE`) otomatis dicatat ke tabel `audit_logs` dengan IP klien dari reverse-proxy Nginx.
 - **Rate Limiting**: Dibatasi maksimal 30 request/menit/IP untuk endpoint login dan forgot-password via SlowAPI.

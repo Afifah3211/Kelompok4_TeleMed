@@ -8,22 +8,43 @@ Pemakaian (dari ROOT project):
     python k6/plot_results.py noscale autoscale  # bandingkan dua skenario
 Output: k6/results/grafik_<tag...>.png + ringkasan_<tag...>.csv
 """
-import glob, json, os, re, sys, csv
+import csv
+import json
+import os
+import re
+import sys
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 RES = os.path.join(os.path.dirname(__file__), "results")
+TAG_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 def val(metric, key):
     v = metric.get("values", metric)  # k6 lama: {"values": {...}}, k6 baru: datar
     return v.get(key)
 
 def load(tag):
+    # Tags are command-line input. Restrict their characters before building
+    # a glob pattern so they cannot escape the results directory or inject a
+    # different glob expression.
+    if not TAG_PATTERN.fullmatch(tag):
+        raise ValueError(f"Tag skenario tidak valid: {tag!r}")
+
     rows = []
-    for f in glob.glob(os.path.join(RES, f"summary_{tag}_*vu.json")):
-        vu = int(re.search(rf"summary_{re.escape(tag)}_(\d+)vu", f).group(1))
-        m = json.load(open(f))["metrics"]
+    result_dir = os.path.realpath(RES)
+    for entry in os.scandir(result_dir):
+        if not entry.is_file():
+            continue
+        match = re.fullmatch(rf"summary_{re.escape(tag)}_(\d+)vu\.json", entry.name)
+        if not match:
+            continue
+        result_path = os.path.realpath(entry.path)
+        if os.path.commonpath((result_dir, result_path)) != result_dir:
+            continue
+        vu = int(match.group(1))
+        with open(result_path, encoding="utf-8") as result_file:
+            m = json.load(result_file)["metrics"]
         rows.append({
             "vu": vu,
             "throughput": val(m["http_reqs"], "rate"),

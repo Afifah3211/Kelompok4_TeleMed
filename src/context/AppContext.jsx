@@ -19,6 +19,16 @@ const AppContext = createContext();
 const DEFAULT_AVATAR = '/avatar-placeholder.svg';
 const CURRENT_PAGE_KEY = 'telemed_current_page';
 const VALID_PAGES = new Set(['landing', 'auth', 'reset-password', 'dashboard']);
+let toastSequence = 0;
+
+function getSafeSavedPage() {
+  try {
+    const page = sessionStorage.getItem(CURRENT_PAGE_KEY);
+    return VALID_PAGES.has(page) ? page : 'landing';
+  } catch {
+    return 'landing';
+  }
+}
 
 // Normalisasi objek user & profile dari backend
 function buildCurrentUser(user, profile) {
@@ -172,10 +182,7 @@ function normalizeAuditLog(l) {
 
 export function AppProvider({ children }) {
   // Navigation & Page state
-  const [currentPage, setCurrentPage] = useState(() => {
-    const savedPage = sessionStorage.getItem(CURRENT_PAGE_KEY);
-    return VALID_PAGES.has(savedPage) ? savedPage : 'landing';
-  }); // 'landing' | 'auth' | 'reset-password' | 'dashboard'
+  const [currentPage, setCurrentPage] = useState(getSafeSavedPage); // 'landing' | 'auth' | 'reset-password' | 'dashboard'
   const [authMode, setAuthMode] = useState('register'); // 'register' | 'login'
   const [dashboardTab, setDashboardTab] = useState('overview');
 
@@ -206,7 +213,12 @@ export function AppProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
   useEffect(() => {
-    sessionStorage.setItem(CURRENT_PAGE_KEY, currentPage);
+    const safePage = VALID_PAGES.has(currentPage) ? currentPage : 'landing';
+    try {
+      sessionStorage.setItem(CURRENT_PAGE_KEY, safePage);
+    } catch {
+      // Navigasi tetap berfungsi jika storage browser dinonaktifkan/penuh.
+    }
   }, [currentPage]);
 
   // Keep the same viewport when a user refreshes any page or dashboard tab.
@@ -220,7 +232,7 @@ export function AppProvider({ children }) {
 
   // Toast dispatch
   const showToast = useCallback((message, type = 'info') => {
-    const id = Date.now() + Math.random().toString(36).substring(2, 5);
+    const id = globalThis.crypto?.randomUUID?.() || `toast-${Date.now()}-${++toastSequence}`;
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -481,6 +493,10 @@ export function AppProvider({ children }) {
 
   // Navigation helper
   const navigateTo = (page, mode = 'register') => {
+    if (!VALID_PAGES.has(page)) {
+      showToast('Halaman tujuan tidak valid.', 'danger');
+      return false;
+    }
     setCurrentPage(page);
     if (page === 'auth') setAuthMode(mode);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -590,14 +606,15 @@ export function AppProvider({ children }) {
     }
 
     const demoUsers = {
-      pasien: { username: 'budi@email.com', password: 'medisync2026' },
-      dokter: { username: 'dr.andi@medisync.id', password: 'medisync2026' },
-      admin: { username: 'admin@medisync.id', password: 'medisync2026' },
+      pasien: { username: 'budi@email.com', label: 'pasien' },
+      dokter: { username: 'dr.andi@medisync.id', label: 'dokter' },
+      admin: { username: 'admin@medisync.id', label: 'admin' },
     };
 
     const target = demoUsers[role];
     if (target) {
-      await loginUser(target.username, target.password);
+      const password = window.prompt(`Masukkan kata sandi akun demo ${target.label}:`);
+      if (password) await loginUser(target.username, password);
     }
   };
 

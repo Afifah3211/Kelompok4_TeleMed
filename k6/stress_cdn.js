@@ -5,7 +5,7 @@
 // Jalankan:
 //   docker run --rm --network telemed_net \
 //     -v "$(pwd)/k6:/k6" \
-//     -e BASE_URL=http://frontend \
+//     -e BASE_URL=http://frontend:8080 \
 //     -e MINIO_URL=http://minio:9000 \
 //     -e VUS=100 -e TAG=cdn \
 //     grafana/k6 run /k6/stress_cdn.js
@@ -15,14 +15,15 @@ import { check, sleep } from 'k6';
 import { Rate, Trend, Counter } from 'k6/metrics';
 import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.2/index.js';
 
-const BASE_URL    = __ENV.BASE_URL   || 'http://frontend';
+const BASE_URL    = __ENV.BASE_URL   || 'http://frontend:8080';
 const MINIO_URL   = __ENV.MINIO_URL  || 'http://minio:9000';
 const VUS         = parseInt(__ENV.VUS  || '100');
 const RAMP        = __ENV.RAMP        || '20s';
 const HOLD        = __ENV.HOLD        || '1m';
 const TAG         = __ENV.TAG         || 'cdn';
 const MODE        = __ENV.MODE        || 'cdn'; // cdn | direct
-const PASSWORD    = __ENV.SEED_PASSWORD || 'medisync2026';
+const PASSWORD    = __ENV.SEED_PASSWORD;
+if (!PASSWORD) throw new Error('SEED_PASSWORD wajib diberikan lewat environment; jangan simpan kredensial di skrip.');
 const BUCKET      = __ENV.MINIO_BUCKET  || 'telemed-files';
 
 // Metrik custom

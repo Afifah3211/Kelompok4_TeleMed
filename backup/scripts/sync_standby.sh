@@ -19,15 +19,29 @@ if [ ! -s "$KEY_FILE" ]; then
 fi
 
 endpoint="$DR_STANDBY_ENDPOINT"
-case "$endpoint" in http://*|https://*) ;; *) endpoint="http://$endpoint" ;; esac
+if [[ "$endpoint" != https://* && "$endpoint" != http://* ]]; then
+  endpoint="https://$endpoint"
+fi
+if [[ "$endpoint" == https://* ]]; then
+  :
+elif [[ "$endpoint" =~ ^http://(localhost|127\.0\.0\.1|host\.docker\.internal|minio-standby)(:[0-9]+)?(/.*)?$ ]]; then
+  :
+else
+  log "ERROR: endpoint standby eksternal wajib memakai HTTPS. HTTP hanya diizinkan untuk loopback atau service Docker lokal."
+  exit 1
+fi
 bucket="${DR_STANDBY_BUCKET:-telemed-dr-backups}"
 scheme=http
 [ "${MINIO_USE_SSL:-false}" = "true" ] && scheme=https
 
+: "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY harus dikonfigurasi di environment backup}"
+: "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY harus dikonfigurasi di environment backup}"
+: "${DR_STANDBY_ACCESS_KEY:?DR_STANDBY_ACCESS_KEY harus dikonfigurasi untuk standby}"
+: "${DR_STANDBY_SECRET_KEY:?DR_STANDBY_SECRET_KEY harus dikonfigurasi untuk standby}"
 mc alias set telemed-primary "$scheme://${MINIO_ENDPOINT:-minio:9000}" \
-  "${MINIO_ACCESS_KEY:-minioadmin}" "${MINIO_SECRET_KEY:-minioadmin123}" >/dev/null
+  "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" >/dev/null
 mc alias set telemed-standby "$endpoint" \
-  "${DR_STANDBY_ACCESS_KEY:-minioadmin}" "${DR_STANDBY_SECRET_KEY:-minioadmin123}" >/dev/null
+  "$DR_STANDBY_ACCESS_KEY" "$DR_STANDBY_SECRET_KEY" >/dev/null
 mc mb --ignore-existing "telemed-standby/$bucket" >/dev/null
 
 # Use the newest completed encrypted dump. The dump cadence defines the DB RPO;

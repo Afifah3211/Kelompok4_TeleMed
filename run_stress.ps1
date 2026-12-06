@@ -10,9 +10,9 @@ param(
   [string]$Tag    = "noscale",
   [string]$Script = "stress.js",
   [string]$Mode   = "cdn",
-  [string]$BaseUrl = "http://frontend",
+  [string]$BaseUrl = "http://frontend:8080",
   [string]$MinioUrl = "http://minio:9000",
-  [string]$SeedPassword = "medisync2026",
+  [string]$SeedPassword = $env:SEED_PASSWORD,
   [int[]]$Levels  = @(10, 100, 500, 1000),
   [string]$Hold   = "1m",
   [int]$CooldownSec = 45
@@ -20,6 +20,15 @@ param(
 
 New-Item -ItemType Directory -Force -Path "k6/results" | Out-Null
 $k6dir = (Resolve-Path "k6").Path
+if ([string]::IsNullOrWhiteSpace($SeedPassword) -and (Test-Path ".env")) {
+  $seedLine = Get-Content ".env" | Where-Object { $_ -match '^\s*SEED_PASSWORD\s*=' } | Select-Object -Last 1
+  if ($seedLine) {
+    $SeedPassword = ($seedLine -split '=', 2)[1].Trim().Trim('"').Trim("'")
+  }
+}
+if ([string]::IsNullOrWhiteSpace($SeedPassword)) {
+  throw "SEED_PASSWORD belum diatur. Isi variabel SEED_PASSWORD di .env atau berikan -SeedPassword."
+}
 $allowedLevels = @(10, 100, 500, 1000)
 $invalidLevels = @($Levels | Where-Object { $_ -notin $allowedLevels })
 if ($invalidLevels.Count -gt 0) {
@@ -29,7 +38,7 @@ if ($invalidLevels.Count -gt 0) {
 foreach ($v in $Levels) {
   Write-Host "`n===== $Tag : $v VU | Script: $Script =====" -ForegroundColor Cyan
   $dockerArgs = @("run", "--rm")
-  if ($BaseUrl -eq "http://frontend") {
+  if ($BaseUrl -eq "http://frontend:8080") {
     $dockerArgs += @("--network", "telemed_net")
   }
   $dockerArgs += @(

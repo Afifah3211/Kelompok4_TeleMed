@@ -11,8 +11,9 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [SyncMinIO] $*"; }
 
 MINIO_ENDPOINT="${MINIO_ENDPOINT:-minio:9000}"
 MINIO_BUCKET="${MINIO_BUCKET:-telemed-files}"
-MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-minioadmin}"
-MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-minioadmin123}"
+: "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY harus dikonfigurasi di environment backup}"
+: "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY harus dikonfigurasi di environment backup}"
+export MINIO_ACCESS_KEY MINIO_SECRET_KEY
 MINIO_USE_SSL="${MINIO_USE_SSL:-false}"
 scheme=http
 [ "$MINIO_USE_SSL" = "true" ] && scheme=https

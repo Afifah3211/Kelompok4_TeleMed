@@ -11,9 +11,9 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Install dependencies (layer caching)
+# Install dependencies from the lockfile without running third-party lifecycle scripts.
 COPY package*.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 
 # Salin semua source code frontend
 COPY . .
@@ -35,18 +35,26 @@ LABEL version="1.0.0"
 LABEL description="MediSync Frontend - React SPA via Nginx"
 
 # Hapus default config Nginx & salin custom config
-RUN rm /etc/nginx/conf.d/default.conf
+RUN rm /etc/nginx/conf.d/default.conf \
+    && sed -i -e '/^[[:space:]]*user[[:space:]]\+nginx;/d' \
+              -e 's#/var/run/nginx.pid#/tmp/nginx.pid#' \
+              -e 's#/run/nginx.pid#/tmp/nginx.pid#' /etc/nginx/nginx.conf \
+    && grep -Eq '^[[:space:]]*pid[[:space:]]+/tmp/nginx.pid;' /etc/nginx/nginx.conf \
+    && mkdir -p /var/cache/nginx/files \
+    && chown -R nginx:nginx /var/cache/nginx /var/run /var/log/nginx
 COPY nginx.conf /etc/nginx/conf.d/medisync.conf
 
 # Salin build output dari stage builder
 COPY --from=builder /app/dist /usr/share/nginx/html
+RUN chown -R nginx:nginx /usr/share/nginx/html
 
-# Expose port HTTP
-EXPOSE 80
+# Run Nginx unprivileged on a high port.
+USER nginx
+EXPOSE 8080
 
 # Health check container
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://localhost/health || exit 1
+  CMD wget -qO- http://localhost:8080/health || exit 1
 
 # Nginx berjalan di foreground
 CMD ["nginx", "-g", "daemon off;"]

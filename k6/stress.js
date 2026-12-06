@@ -8,12 +8,13 @@ import { check, sleep } from 'k6';
 import { Rate, Trend, Counter } from 'k6/metrics';
 import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.2/index.js';
 
-const BASE_URL = __ENV.BASE_URL || 'http://frontend';
+const BASE_URL = __ENV.BASE_URL || 'http://frontend:8080';
 const VUS = parseInt(__ENV.VUS || '10');
 const RAMP = __ENV.RAMP || '30s';
 const HOLD = __ENV.HOLD || '1m';
 const TAG = __ENV.TAG || 'run';
-const PASSWORD = __ENV.SEED_PASSWORD || 'medisync2026';
+const PASSWORD = __ENV.SEED_PASSWORD;
+if (!PASSWORD) throw new Error('SEED_PASSWORD wajib diberikan lewat environment; jangan simpan kredensial di skrip.');
 const THINK = parseFloat(__ENV.THINK || '0.5');   // detik, jeda antar request
 
 const errorRate = new Rate('app_error_rate');
@@ -75,7 +76,8 @@ function get(path, token, name) {
 }
 
 export default function (tokens) {
-  const roll = Math.random();
+  // Deterministic distribution makes test runs repeatable without a PRNG.
+  const roll = ((__VU * 31 + __ITER * 17) % 100) / 100;
 
   // 1) health + hitung instance backend yang melayani (bukti load balancing)
   const h = http.get(`${BASE_URL}/api/health`, { tags: { name: 'health' } });
@@ -115,7 +117,8 @@ export default function (tokens) {
     errorRate.add(!check(res, { 'booking 201': (r) => r.status === 201 }));
   }
 
-  sleep(THINK * (0.5 + Math.random()));
+  const delayFraction = ((__VU * 17 + __ITER * 13) % 100) / 100;
+  sleep(THINK * (0.5 + delayFraction));
 }
 
 export function handleSummary(data) {

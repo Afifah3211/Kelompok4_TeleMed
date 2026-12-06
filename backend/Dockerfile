@@ -16,8 +16,7 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 
 # ── STAGE 2: Production Runtime ───────────────────────────────
 FROM python:3.12-slim-bookworm AS production
@@ -44,7 +43,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Buat user non-root telemed (prinsip least privilege)
-RUN groupadd -r telemed && useradd -r -g telemed -d /app telemed
+RUN groupadd --gid 10001 telemed \
+    && useradd --uid 10001 --gid telemed --no-create-home --home-dir /app --shell /usr/sbin/nologin telemed
 
 WORKDIR /app
 
@@ -55,8 +55,10 @@ COPY --from=builder /opt/venv /opt/venv
 RUN mkdir -p /backups /app \
     && chown -R telemed:telemed /backups /app
 
-# Salin source code aplikasi
-COPY --chown=telemed:telemed . /app
+# Salin hanya kode runtime yang dibutuhkan. Jangan memasukkan file lain dari
+# build context (mis. konfigurasi lokal, backup, atau file sensitif).
+COPY --chown=telemed:telemed app/ /app/app/
+COPY --chown=telemed:telemed entrypoint.sh /app/entrypoint.sh
 
 RUN chmod +x /app/entrypoint.sh
 
