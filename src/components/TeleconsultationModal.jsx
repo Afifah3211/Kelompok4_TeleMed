@@ -140,7 +140,7 @@ function VideoCallPanel({ consultation, isDoctor, closed, ready }) {
           });
         };
         peerConnection.onicecandidate = (event) => {
-          if (event.candidate) sendSignal('candidate', event.candidate.toJSON());
+          if (event.candidate) void sendSignal('candidate', event.candidate.toJSON());
         };
         peerConnection.onconnectionstatechange = () => {
           if (!active) return;
@@ -163,8 +163,10 @@ function VideoCallPanel({ consultation, isDoctor, closed, ready }) {
         setCallState(isDoctor
           ? 'Menunggu pasien bergabung ke video…'
           : 'Kamera aktif. Menunggu dokter menghubungkan video…');
-        pollTimer = window.setInterval(pollSignals, 1200);
-        pollSignals();
+        pollTimer = window.setInterval(() => {
+          void pollSignals();
+        }, 1200);
+        void pollSignals();
       } catch (error) {
         reportError(error);
         setCallState('Video belum tersambung.');
@@ -175,7 +177,7 @@ function VideoCallPanel({ consultation, isDoctor, closed, ready }) {
 
     setCallError('');
     setCallState('Meminta izin kamera dan mikrofon…');
-    connect();
+    void connect();
 
     return () => {
       active = false;
@@ -303,8 +305,10 @@ export default function TeleconsultationModal() {
     setSelectedImage(null);
     setChatError('');
     if (imageInputRef.current) imageInputRef.current.value = '';
-    loadMessages(true);
-    const poll = window.setInterval(() => loadMessages(false), 4000);
+    void loadMessages(true);
+    const poll = window.setInterval(() => {
+      void loadMessages(false);
+    }, 4000);
     return () => {
       active = false;
       window.clearInterval(poll);

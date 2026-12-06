@@ -221,7 +221,7 @@ export default function EMRDetailModal() {
             <button
               className="btn btn-danger-outline btn-sm"
               onClick={() => {
-                handleDelete();
+                void handleDelete();
               }}
             >
               Hapus Rekam Medis

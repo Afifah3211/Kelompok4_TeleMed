@@ -473,7 +473,7 @@ export function AppProvider({ children }) {
       }
     }
 
-    initAuth();
+    void initAuth();
 
     // Listener otomatis untuk 401 Unauthorized dari apiFetch
     const handleUnauthorized = () => {

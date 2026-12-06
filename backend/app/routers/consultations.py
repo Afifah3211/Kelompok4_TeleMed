@@ -10,10 +10,11 @@ from app.security import get_current_user, require_roles
 
 router = APIRouter()
 
-ALLOWED_STATUSES = {"Menunggu", "Sedang Berlangsung", "Selesai", "Dibatalkan"}
+STATUS_IN_PROGRESS = "Sedang Berlangsung"
+ALLOWED_STATUSES = {"Menunggu", STATUS_IN_PROGRESS, "Selesai", "Dibatalkan"}
 CONSULTATION_TRANSITIONS = {
-    "Menunggu": {"Sedang Berlangsung", "Dibatalkan"},
-    "Sedang Berlangsung": {"Selesai", "Dibatalkan"},
+    "Menunggu": {STATUS_IN_PROGRESS, "Dibatalkan"},
+    STATUS_IN_PROGRESS: {"Selesai", "Dibatalkan"},
     "Selesai": set(),
     "Dibatalkan": set(),
 }
@@ -397,7 +398,7 @@ async def delete_consultation(
     )
     if not consultation:
         raise HTTPException(status_code=404, detail="Konsultasi tidak ditemukan")
-    if consultation["status"] == "Sedang Berlangsung":
+    if consultation["status"] == STATUS_IN_PROGRESS:
         raise HTTPException(status_code=409, detail="Konsultasi yang sedang berlangsung tidak dapat dihapus")
 
     reason = req.reason.strip()

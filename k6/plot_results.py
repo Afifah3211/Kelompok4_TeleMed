@@ -56,7 +56,13 @@ def load(tag):
         })
     return sorted(rows, key=lambda r: r["vu"])
 
-tags = sys.argv[1:] or ["noscale"]
+raw_tags = sys.argv[1:] or ["noscale"]
+tags = []
+for t in raw_tags:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", t):
+        sys.exit(f"Tag tidak valid (hanya huruf, angka, _ dan - yang diizinkan): {t}")
+    tags.append(t)
+
 data = {t: load(t) for t in tags}
 for t, rows in data.items():
     if not rows:

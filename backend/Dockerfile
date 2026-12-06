@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     gnupg \
     && install -d /usr/share/postgresql-common/pgdg \
-    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && curl --proto '=https' --tlsv1.2 -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-16 \
@@ -51,16 +51,15 @@ WORKDIR /app
 # Salin venv dari stage builder
 COPY --from=builder /opt/venv /opt/venv
 
-# Siapkan direktori /backups dan direktori /app dengan ownership user telemed
+# Siapkan direktori /backups dan direktori /app
 RUN mkdir -p /backups /app \
-    && chown -R telemed:telemed /backups /app
+    && chown -R telemed:telemed /backups \
+    && chown -R root:telemed /app
 
-# Salin hanya kode runtime yang dibutuhkan. Jangan memasukkan file lain dari
-# build context (mis. konfigurasi lokal, backup, atau file sensitif).
-COPY --chown=telemed:telemed app/ /app/app/
-COPY --chown=telemed:telemed entrypoint.sh /app/entrypoint.sh
-
-RUN chmod +x /app/entrypoint.sh
+# Salin hanya kode runtime yang dibutuhkan sebagai read-only bagi non-root user telemed.
+# Jangan memasukkan file lain dari build context (mis. konfigurasi lokal, backup, atau file sensitif).
+COPY --chown=root:telemed --chmod=0550 app/ /app/app/
+COPY --chown=root:telemed --chmod=0550 entrypoint.sh /app/entrypoint.sh
 
 USER telemed
 
