@@ -1,4 +1,5 @@
 from datetime import date
+import socket
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -6,6 +7,7 @@ from pydantic import BaseModel, Field
 from app.audit import audit
 from app.routers.files import _profile_photo_url
 from app.db import execute, fetch_one, transaction
+from app.config import settings
 from app.limiter import limiter
 from app.normalization import normalize_gender
 from app.security import (
@@ -46,6 +48,18 @@ class ForgotPasswordRequest(BaseModel):
     nik: str
     birthDate: date
     newPassword: str
+
+
+@router.get("/session-check")
+async def session_check(current_user: dict[str, Any] = Depends(get_current_user)):
+    """Read-only endpoint to demonstrate a bearer token across API replicas."""
+    return {
+        "authenticated": True,
+        "user_id": current_user["id"],
+        "role": current_user["role"],
+        "instance": socket.gethostname(),
+        "auth_mode": "stateless-jwt" if settings.JWT_STATELESS_AUTH else "database-backed",
+    }
 
 
 @router.post("/login")
@@ -97,7 +111,12 @@ async def login(req: LoginRequest, request: Request):
         profile["profile_photo_url"] = _profile_photo_url(photo_key) if photo_key else None
 
     pid = profile["id"] if profile else None
-    token = create_access_token(user_id=user["id"], role=role, pid=pid)
+    token = create_access_token(
+        user_id=user["id"],
+        role=role,
+        pid=pid,
+        username=user["username"],
+    )
 
     await audit(
         request=request,

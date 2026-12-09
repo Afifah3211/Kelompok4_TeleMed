@@ -16,6 +16,10 @@ class Settings(BaseSettings):
 
     JWT_SECRET: str
     JWT_EXPIRES: str = "8h"
+    # When enabled, protected API requests validate signed JWT claims without
+    # querying the users table. Keep disabled for the existing single-host
+    # profile; cluster/demo deployments can opt in with short-lived tokens.
+    JWT_STATELESS_AUTH: bool = False
     CORS_ORIGIN: str = "http://localhost:8080"
     SEED_PASSWORD: str
     APP_ENV: str = "production"
@@ -26,6 +30,12 @@ class Settings(BaseSettings):
     MINIO_SECRET_KEY: str
     MINIO_BUCKET: str = "telemed-files"
     MINIO_USE_SSL: bool = False
+
+    # Optional UAS sharding demonstration. Disabled in the normal profile.
+    SHARDING_ENABLED: bool = False
+    SHARD_HOSTS: str = "shard1,shard2,shard3"
+    SHARD_MAX_NODES: int = 3
+    SHARD_PATIENTS_PER_NODE: int = 2
 
     model_config = SettingsConfigDict(
         env_file=".env",

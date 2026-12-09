@@ -40,8 +40,13 @@ async def verify_password(plain_password: str, hashed_password: str) -> bool:
     return await asyncio.to_thread(_verify_password_sync, plain_password, hashed_password)
 
 
-def create_access_token(user_id: int, role: str, pid: Optional[int] = None) -> str:
-    """Buat token JWT HS256 dengan klaim sub, role, pid, exp."""
+def create_access_token(
+    user_id: int,
+    role: str,
+    pid: Optional[int] = None,
+    username: Optional[str] = None,
+) -> str:
+    """Buat JWT bertanda tangan yang dapat diverifikasi oleh semua replika API."""
     now = datetime.now(timezone.utc)
     expire = now + timedelta(seconds=settings.jwt_expires_seconds)
     payload: dict[str, Any] = {
@@ -51,6 +56,8 @@ def create_access_token(user_id: int, role: str, pid: Optional[int] = None) -> s
         "exp": expire,
         "iat": now,
     }
+    if username:
+        payload["username"] = username
     return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
 
 
@@ -101,6 +108,26 @@ async def get_current_user(
             detail="Klaim subject (sub) token tidak valid",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # Mode cluster: validasi identitas/role dari JWT bertanda tangan saja.
+    # Ini membuat sesi yang sama diterima oleh replika API mana pun tanpa
+    # membaca tabel users di setiap request. Gunakan masa berlaku token pendek
+    # karena perubahan status akun baru berlaku setelah token kedaluwarsa.
+    if settings.JWT_STATELESS_AUTH:
+        role = payload.get("role")
+        if role not in {"admin", "dokter", "pasien"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Role akun tidak valid atau tidak lagi didukung",
+            )
+        return {
+            "id": user_id,
+            "username": payload.get("username", ""),
+            "role": role,
+            "is_active": True,
+            "is_deleted": False,
+            "pid": payload.get("pid"),
+        }
 
     user = await fetch_one(
         "SELECT id, username, role, is_active, is_deleted FROM users WHERE id = %s",
