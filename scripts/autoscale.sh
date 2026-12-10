@@ -9,7 +9,7 @@
 #   ./scripts/autoscale.sh
 #
 # Atur lewat environment variable, contoh:
-#   MIN=1 MAX=2 UP=60 DOWN=20 INTERVAL=10 ./scripts/autoscale.sh
+#   MIN=1 MAX=5 UP=60 DOWN=20 INTERVAL=10 ./scripts/autoscale.sh
 # Hasil dicatat ke autoscale.log (CSV) -> bisa dibuat grafik buat laporan.
 # ============================================================
 set -u
@@ -22,7 +22,7 @@ DOWN="${DOWN:-20}"              # scale IN  jika rata-rata CPU < DOWN %
 INTERVAL="${INTERVAL:-10}"      # detik antar pengecekan
 COOLDOWN="${COOLDOWN:-40}"      # detik jeda setelah scaling (cegah flapping)
 LIMIT_CPUS="${LIMIT_CPUS:-0.5}" # HARUS sama dengan deploy.resources.limits.cpus di compose
-COMPOSE_FILES="${COMPOSE_FILES:--f docker-compose.yml}"
+COMPOSE_FILES="${COMPOSE_FILES:--f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.cluster-demo.yml}"
 LOG_FILE="${LOG_FILE:-autoscale.log}"
 
 compose() { docker compose $COMPOSE_FILES "$@"; }

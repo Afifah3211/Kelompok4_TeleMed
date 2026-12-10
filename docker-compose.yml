@@ -346,7 +346,7 @@ services:
       SHARD_DB_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
       SHARD_STATE_PATH: /data/sharding.json
       SCALE_OUT_RECORDS_PER_SHARD: "3"
-      SCALE_IN_RECORDS_PER_SHARD: "1"
+      SCALE_IN_RECORDS_PER_SHARD: "2"
     ports:
       - "127.0.0.1:8081:8001"
     volumes:

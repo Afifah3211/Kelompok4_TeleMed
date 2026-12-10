@@ -5,19 +5,27 @@ Example: .\scripts\autoscale.ps1 -MinReplicas 1 -MaxReplicas 5
 param(
   [string]$Service = "backend",
   [int]$MinReplicas = 1,
-  [int]$MaxReplicas = 2,
+  [int]$MaxReplicas = 5,
   [double]$UpThreshold = 60,
   [double]$DownThreshold = 20,
   [int]$IntervalSeconds = 10,
   [int]$CooldownSeconds = 40,
   [double]$LimitCpus = 0.5,
   [int]$DurationSeconds = 0,
-  [string]$LogFile = "autoscale.log"
+  [string]$LogFile = "autoscale.log",
+  [string[]]$ComposeFiles = @("docker-compose.yml", "docker-compose.dev.yml", "docker-compose.cluster-demo.yml")
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$composeFile = Join-Path $root "docker-compose.yml"
+$composeArgs = @()
+foreach ($file in $ComposeFiles) {
+  $composePath = Join-Path $root $file
+  if (-not (Test-Path -LiteralPath $composePath)) {
+    throw "File Compose tidak ditemukan: $composePath"
+  }
+  $composeArgs += @("-f", $composePath)
+}
 $logPath = if ([IO.Path]::IsPathRooted($LogFile)) { $LogFile } else { Join-Path $root $LogFile }
 
 if ($MinReplicas -lt 1 -or $MaxReplicas -lt $MinReplicas) {
@@ -39,7 +47,7 @@ $startedAt = [DateTimeOffset]::Now
 Write-Host "[autoscale] service=$Service min=$MinReplicas max=$MaxReplicas up>$UpThreshold% down<$DownThreshold% interval=$($IntervalSeconds)s"
 
 while ($DurationSeconds -le 0 -or ([DateTimeOffset]::Now - $startedAt).TotalSeconds -lt $DurationSeconds) {
-  $ids = @(& docker compose -f $composeFile ps -q $Service 2>$null)
+  $ids = @(& docker compose @composeArgs ps -q $Service 2>$null)
   if ($LASTEXITCODE -ne 0 -or $ids.Count -eq 0) {
     Write-Warning "Belum ada container $Service atau Docker Compose gagal."
     Start-Sleep -Seconds $IntervalSeconds
@@ -88,7 +96,7 @@ while ($DurationSeconds -le 0 -or ([DateTimeOffset]::Now - $startedAt).TotalSeco
   Write-Host "[$timestamp] replicas=$replicas avgCPU=$($cpuText)% -> $action"
 
   if ($target -ne $replicas) {
-    & docker compose -f $composeFile up -d --no-deps --no-recreate --scale "$Service=$target" $Service
+    & docker compose @composeArgs up -d --no-deps --no-recreate --scale "$Service=$target" $Service
     if ($LASTEXITCODE -ne 0) { throw "Docker Compose gagal mengubah $Service ke $target replika." }
     $lastScale = [DateTimeOffset]::Now
   }

@@ -11,6 +11,8 @@ import {
   adminRecoveryApi,
   getToken,
   setToken,
+  getAuthSnapshot,
+  setAuthSnapshot,
   clearToken
 } from '../services/api';
 
@@ -457,6 +459,7 @@ export function AppProvider({ children }) {
         const me = await authApi.getMe();
         if (isMounted && me && me.user) {
           const userObj = buildCurrentUser(me.user, me.profile);
+          setAuthSnapshot(userObj);
           setCurrentUser(userObj);
           setCurrentPage('dashboard');
           // Keep the recovery screen mounted until the dashboard data is ready.
@@ -464,9 +467,26 @@ export function AppProvider({ children }) {
         }
       } catch (err) {
         if (isMounted) {
-          clearToken();
-          setCurrentUser(null);
-          setCurrentPage('landing');
+          if (err.status === 401 || err.status === 403) {
+            // Hanya penolakan autentikasi/otorisasi dari API yang membatalkan sesi.
+            clearToken();
+            setCurrentUser(null);
+            setCurrentPage('auth');
+            setAuthMode('login');
+          } else {
+            // Gangguan jaringan/5xx saat worker diganti bukan berarti sesi berakhir.
+            const snapshot = getAuthSnapshot();
+            if (snapshot) {
+              setCurrentUser(snapshot);
+              setCurrentPage('dashboard');
+              showToast('Server sedang tersambung kembali. Sesi Anda tetap tersimpan.', 'info');
+            } else {
+              // Jangan hapus JWT saat gangguan sementara; pengguna bisa mencoba lagi.
+              setCurrentPage('auth');
+              setAuthMode('login');
+              showToast('Server sementara tidak dapat dijangkau. Sesi tetap tersimpan; coba muat ulang.', 'danger');
+            }
+          }
         }
       } finally {
         if (isMounted) setIsLoaded(true);
@@ -522,6 +542,7 @@ export function AppProvider({ children }) {
 
       setToken(res.token);
       const userObj = buildCurrentUser(res.user, res.profile);
+      setAuthSnapshot(userObj);
       setCurrentUser(userObj);
       setCurrentPage('dashboard');
       showToast(`Login berhasil! Selamat datang, ${userObj.name} (${userObj.role.toUpperCase()}).`, 'success');
@@ -559,6 +580,7 @@ export function AppProvider({ children }) {
 
       setToken(loginRes.token);
       const userObj = buildCurrentUser(loginRes.user, loginRes.profile);
+      setAuthSnapshot(userObj);
       setCurrentUser(userObj);
       setCurrentPage('dashboard');
       showToast(`Pendaftaran berhasil! Selamat datang, ${userObj.name}.`, 'success');

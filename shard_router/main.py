@@ -149,7 +149,10 @@ def maybe_resize(total_records: Optional[int] = None) -> None:
         while active < len(SHARD_HOSTS) and count > active * SCALE_OUT_RECORDS_PER_SHARD:
             active += 1
             rebalance(active)
-        while active > 1 and count < (active - 1) * SCALE_IN_RECORDS_PER_SHARD:
+        # Keep scale-in data-preserving: rebalance() relocates rows before
+        # changing the active shard count. The lower threshold adds hysteresis
+        # so a shard is not removed immediately at the scale-out boundary.
+        while active > 1 and count <= (active - 1) * SCALE_IN_RECORDS_PER_SHARD:
             active -= 1
             rebalance(active)
 

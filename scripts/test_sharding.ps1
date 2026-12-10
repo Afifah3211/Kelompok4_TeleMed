@@ -36,12 +36,48 @@ foreach ($patientId in $created) {
 }
 Write-Host "Routing/hash read-back: semua $($created.Count) record ditemukan."
 
-foreach ($patientId in $created) {
+# Remove only a portion of the synthetic records. Thresholds should reduce
+# active shards 3 -> 2 -> 1 while retaining and re-routing the remaining rows.
+foreach ($patientId in $created | Select-Object -First 4) {
+  Invoke-RestMethod -Method Delete -Uri "$base/patients/$patientId" | Out-Null
+}
+$scaledInTwo = Invoke-RestMethod -Method Get -Uri "$base/shards"
+Write-Host "Scale-in tahap 1: active=$($scaledInTwo.active_shards), total=$($scaledInTwo.total_records)"
+if ($scaledInTwo.active_shards -ne 2 -or $scaledInTwo.total_records -ne 4) {
+  throw "Scale-in 3 ke 2 gagal atau jumlah data berubah tidak semestinya."
+}
+$remaining = @($created | Select-Object -Skip 4)
+foreach ($patientId in $remaining) {
+  $read = Invoke-RestMethod -Method Get -Uri "$base/patients/$patientId"
+  if (-not $read.full_name.StartsWith("UAS shard demo $runId")) {
+    throw "Data pasien $patientId hilang setelah scale-in ke dua shard."
+  }
+}
+Write-Host "Validasi scale-in 3 -> 2: keempat data yang tersisa tetap dapat dibaca."
+
+foreach ($patientId in $remaining | Select-Object -First 2) {
   Invoke-RestMethod -Method Delete -Uri "$base/patients/$patientId" | Out-Null
 }
 $scaledIn = Invoke-RestMethod -Method Get -Uri "$base/shards"
-Write-Host "Scale-in: active=$($scaledIn.active_shards), total=$($scaledIn.total_records)"
-if ($scaledIn.total_records -ne 0 -or $scaledIn.active_shards -ne 1) {
-  throw "Scale-in otomatis atau pembersihan data demo tidak berhasil."
+Write-Host "Scale-in tahap 2: active=$($scaledIn.active_shards), total=$($scaledIn.total_records)"
+if ($scaledIn.active_shards -ne 1 -or $scaledIn.total_records -ne 2) {
+  throw "Scale-in 2 ke 1 gagal atau dua data tersisa tidak terjaga."
 }
-Write-Host "BERHASIL: data tersebar ke tiga shard dan dikembalikan aman ke satu shard." -ForegroundColor Green
+$finalRecords = @($remaining | Select-Object -Skip 2)
+foreach ($patientId in $finalRecords) {
+  $read = Invoke-RestMethod -Method Get -Uri "$base/patients/$patientId"
+  if (-not $read.full_name.StartsWith("UAS shard demo $runId")) {
+    throw "Data pasien $patientId hilang setelah scale-in ke satu shard."
+  }
+}
+Write-Host "Validasi scale-in 2 -> 1: dua data tersisa tetap dapat dibaca."
+
+# Clean synthetic data only after successful scale-in/read-back validation.
+foreach ($patientId in $finalRecords) {
+  Invoke-RestMethod -Method Delete -Uri "$base/patients/$patientId" | Out-Null
+}
+$clean = Invoke-RestMethod -Method Get -Uri "$base/shards"
+if ($clean.active_shards -ne 1 -or $clean.total_records -ne 0) {
+  throw "Pembersihan data sintetis setelah validasi gagal."
+}
+Write-Host "BERHASIL: scale-out 1 -> 3 dan scale-in 3 -> 2 -> 1; data tersisa terbukti tetap terbaca sebelum cleanup." -ForegroundColor Green

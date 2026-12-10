@@ -7,11 +7,49 @@
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api';
 const TOKEN_KEY = 'telemed_token';
+const AUTH_SNAPSHOT_KEY = 'telemed_auth_snapshot';
 
 // Helper token di sessionStorage
 export const getToken = () => sessionStorage.getItem(TOKEN_KEY);
 export const setToken = (token) => sessionStorage.setItem(TOKEN_KEY, token);
-export const clearToken = () => sessionStorage.removeItem(TOKEN_KEY);
+export const setAuthSnapshot = (user) => {
+  if (!user) return;
+  // Simpan identitas minimum untuk mempertahankan tampilan sesi saat API
+  // sementara tidak tersedia. Data medis/profil sensitif tidak disimpan.
+  const snapshot = {
+    id: user.id,
+    userId: user.userId,
+    username: user.username,
+    role: user.role,
+    name: user.name,
+    fullName: user.fullName,
+    email: user.email,
+    patientId: user.patientId,
+    doctorId: user.doctorId,
+  };
+  try {
+    sessionStorage.setItem(AUTH_SNAPSHOT_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Autentikasi tetap berjalan walau penyimpanan browser tidak tersedia.
+  }
+};
+
+export const getAuthSnapshot = () => {
+  try {
+    const snapshot = JSON.parse(sessionStorage.getItem(AUTH_SNAPSHOT_KEY) || 'null');
+    if (!snapshot || !['pasien', 'dokter', 'admin'].includes(snapshot.role) || !snapshot.id) {
+      return null;
+    }
+    return snapshot;
+  } catch {
+    return null;
+  }
+};
+
+export const clearToken = () => {
+  sessionStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(AUTH_SNAPSHOT_KEY);
+};
 
 /**
  * Format error dari respons FastAPI (bisa string atau list validasi Pydantic)
