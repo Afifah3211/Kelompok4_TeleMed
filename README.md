@@ -3,7 +3,7 @@
 
 TeleMed (MediSync) adalah platform telemedis berbasis web yang menghubungkan pasien, dokter spesialis, dan administrator klinik. Dokter mencatat rekam medis serta resep untuk pasien; pasien dapat membaca resep dari riwayat medisnya. Aplikasi tidak memiliki akun apoteker atau pengelolaan stok farmasi.
 
-Dokumen praktikum: [Spesifikasi Arsitektur](ARCHITECTURE_SPEC.md), [DRP](recovery/DRP_RECOVERY_PLAN.md), [Panduan Failover Dua Laptop](FAILOVER_GUIDE.md), dan [Checklist Deliverable per Pertemuan](PRAKTIKUM.md). PRD produk tersedia di [Dokumen PRD Telemedis.pdf](Dokumen%20PRD%20Telemedis.pdf).
+Dokumen praktikum: [Spesifikasi Arsitektur](ARCHITECTURE_SPEC.md), [DRP](recovery/DRP_RECOVERY_PLAN.md), [Panduan Failover Dua Laptop](FAILOVER_GUIDE.md), [Demo UAS nomor 4 dan 5](UAS_4_5_DEMO.md), dan [Checklist Deliverable per Pertemuan](PRAKTIKUM.md). PRD produk tersedia di [Dokumen PRD Telemedis.pdf](Dokumen%20PRD%20Telemedis.pdf).
 
 ---
 
@@ -182,7 +182,7 @@ Sistem TeleMed memiliki strategi pencadangan berlapis. Pemenuhan 3-2-1 baru dapa
 - **Salinan 1 (Lokal Produksi):** Volume Docker `pgdata` aktif PostgreSQL 16.
 - **Salinan 2 (Format Berbeda):** Dump logis kustom (`pg_dump -Fc`), Base Backup fisik (`pg_basebackup -Ft -z`), dan WAL streaming kontinu (`wal_archive`).
 - **Salinan tambahan pada primary:** Enkripsi AES-256-CBC ke direktori `./offsite` pada host yang sama; ini tidak melindungi kehilangan host.
-- **Salinan lintas-host opsional:** Dump terenkripsi dan objek MinIO dapat dikirim ke MinIO pada laptop standby di LAN. Promosi standby dan pengalihan pengguna bersifat manual; lihat [Panduan Failover Dua Laptop](FAILOVER_GUIDE.md).
+- **Salinan lintas-host opsional:** Dump terenkripsi dan objek MinIO dapat dikirim ke MinIO pada laptop standby di LAN. Promosi standby dan pengalihan pengguna bersifat manual; ini backup asinkron, bukan replikasi sinkron. Untuk demo UAS dengan siklus singkat, lihat [Panduan Failover Dua Laptop](FAILOVER_GUIDE.md).
 
 ### Jadwal Otomatis (Cron Daemon)
 Container `backup` menjalankan cron daemon terisolasi:
@@ -262,7 +262,7 @@ Tiga database shard dan shard router tersedia sebagai profile terpisah agar tida
 docker compose --profile architecture-demo up -d --build shard-router
 .\scripts\test_sharding.ps1
 ```
-Demo menyimpan data sintetis terpisah dari tabel klinis utama. Router memakai hash `patient_id`, memindahkan data saat aktif dari satu menjadi tiga shard, lalu menurunkannya lagi setelah data uji dihapus. Detail dan batasan ada di [SHARDING_LOCAL.md](SHARDING_LOCAL.md).
+Demo menyimpan data sintetis terpisah dari tabel klinis utama. Router memakai hash `patient_id`, memindahkan data saat aktif dari satu menjadi tiga shard, lalu menurunkannya lagi setelah data uji dihapus. Detail ada di [SHARDING_LOCAL.md](SHARDING_LOCAL.md) dan [Panduan Demo UAS nomor 4 dan 5](UAS_4_5_DEMO.md).
 
 Prometheus dan cAdvisor dapat dinyalakan secara lokal dengan:
 ```powershell

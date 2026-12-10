@@ -26,8 +26,10 @@ if [[ "$endpoint" == https://* ]]; then
   :
 elif [[ "$endpoint" =~ ^http://(localhost|127\.0\.0\.1|host\.docker\.internal|minio-standby)(:[0-9]+)?(/.*)?$ ]]; then
   :
+elif [[ "${DR_STANDBY_ALLOW_HTTP:-false}" == "true" && "$endpoint" =~ ^http://(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})(:[0-9]+)?$ ]]; then
+  log "WARNING: HTTP standby aktif untuk IP privat; gunakan hanya LAN lab tepercaya dan firewall terbatas."
 else
-  log "ERROR: endpoint standby eksternal wajib memakai HTTPS. HTTP hanya diizinkan untuk loopback atau service Docker lokal."
+  log "ERROR: endpoint standby eksternal wajib HTTPS. HTTP LAN privat hanya diizinkan dengan DR_STANDBY_ALLOW_HTTP=true."
   exit 1
 fi
 bucket="${DR_STANDBY_BUCKET:-telemed-dr-backups}"

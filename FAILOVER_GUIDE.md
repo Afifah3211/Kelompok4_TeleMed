@@ -1,78 +1,92 @@
-# Panduan failover manual TeleMed (dua laptop)
+# DR lintas dua PC untuk demo UAS
 
-## Model yang disediakan
+## Yang didemokan dan batasannya
 
-- Mode biasa tetap satu laptop dan memakai `docker-compose.yml`; tidak perlu host kedua.
-- Mode DR menambahkan satu laptop standby yang menerima dump PostgreSQL terenkripsi dan salinan objek MinIO dari primary.
-- Failover **manual**, bukan otomatis. Operator memastikan primary sudah dihentikan/terisolasi (fencing), merestore standby, lalu mengarahkan pengguna ke alamat standby.
-- Dump PostgreSQL dibuat tiap 6 jam. Mengirimnya tiap 5 menit tidak mengubah umur snapshot; target RPO database sekitar 6 jam ditambah waktu pembuatan/pengiriman dump, jika semua job berhasil. Mirror objek MinIO dijalankan tiap 5 menit; ukur umur sinkronisasi terakhir yang sukses untuk mengetahui kehilangan objek aktual.
-- Target awal untuk failover manual lintas-host adalah RTO ≤ 30 menit; ukur mulai dari outage sampai aplikasi di standby lolos validasi. RPO database dihitung dari waktu dump terverifikasi terakhir, bukan dari frekuensi job sync.
+Server 1 menjalankan aplikasi utama. Server 2 menerima snapshot PostgreSQL terenkripsi dan salinan objek MinIO. Mode demo menjalankan `pg_dump` dan sinkronisasi setiap sekitar 30 detik. Setelah Server 1 dipastikan mati/terisolasi, operator memulihkan snapshot terakhir di Server 2 lalu menjalankan aplikasi di sana.
 
-`mc mirror` menyalin objek saat ini. Ini bukan replikasi bucket penuh: version history, kebijakan bucket, dan pengaturan identitas MinIO tidak dipulihkan. Salinan ini juga bukan arsip immutable; overwrite yang rusak dapat ikut tersalin. Lihat dokumentasi [mc mirror](https://docs.min.io/aistor/reference/cli/mc-mirror/).
+Ini **backup berkala dengan restore manual**, bukan replikasi database sinkron, bukan failover otomatis, dan tidak menjamin nol kehilangan data. Dump/sinkronisasi yang sedang berlangsung saat Server 1 mati dapat belum terkirim. Tunjukkan timestamp snapshot dan log sukses terakhir; ukur kehilangan aktual saat uji. Jangan mengklaim data lengkap kecuali semua baris uji yang dicatat sebelum pemadaman ditemukan di Server 2.
 
-## Siapkan host standby satu kali
+> Untuk HTTP ke MinIO PC lab, gunakan hanya LAN privat tepercaya, aktifkan `DR_STANDBY_ALLOW_HTTP=true` hanya pada Server 1, dan batasi firewall TCP 19000 agar hanya IP Server 1 yang dapat terhubung. Jangan port-forward port ini ke internet. HTTPS tetap pilihan yang dianjurkan.
 
-1. Clone/pull repository yang sama di laptop kedua, salin `.env` dan `secrets/backup_key.txt` melalui cara privat. Kunci harus sama dengan primary agar dump bisa didekripsi. Jangan commit kedua file tersebut. Pada `.env` standby, kosongkan `DR_STANDBY_ENDPOINT=` agar daemon standby tidak mengirim backup kembali ke primary saat dipromosikan.
-2. Pastikan `MINIO_ACCESS_KEY` dan `MINIO_SECRET_KEY` di `.env` standby sama dengan `DR_STANDBY_ACCESS_KEY` dan `DR_STANDBY_SECRET_KEY` pada primary. Gunakan kredensial kuat untuk demo di LAN.
-3. Di `.env` standby, set `DR_STANDBY_BIND_IP` ke alamat interface LAN laptop standby (bukan `0.0.0.0` bila bisa dihindari). Izinkan TCP 19000 dari alamat primary saja pada firewall.
-4. Jalankan MinIO penerima saja:
+## Persiapan Server 2 (PC lab)
+
+1. Clone/pull repository yang sama. Buat `.env` lokal dari `.env.example`; buat `secrets/backup_key.txt` secara lokal. Salin `.env` dan kunci backup dari Server 1 dengan cara privat. Jangan commit keduanya. Kunci backup Server 1 dan Server 2 harus sama agar dump dapat didekripsi.
+2. Pada `.env` Server 2, kosongkan `DR_STANDBY_ENDPOINT=`. Pastikan kredensial MinIO pada Server 2 sama dengan `DR_STANDBY_ACCESS_KEY` dan `DR_STANDBY_SECRET_KEY` yang akan dipakai Server 1.
+3. Set `DR_STANDBY_BIND_IP` di `.env` Server 2 ke IP LAN PC lab, misalnya `192.168.1.50` (jangan `0.0.0.0` bila alamat spesifik tersedia). Atur Windows Firewall agar TCP 19000 hanya menerima IP LAN Server 1.
+4. Di PC lab, jalankan MinIO penerima saja:
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.standby.yml up -d minio
+docker compose -f docker-compose.yml -f docker-compose.standby.yml ps minio
 ```
 
-5. Catat IP LAN standby, misalnya `192.168.1.50`. Port 19000 adalah endpoint S3 penerima; console tidak perlu dibuka ke LAN. Jangan port-forward port ini ke internet; batasi firewall ke IP primary. Endpoint contoh memakai HTTP untuk lab jaringan privat, jadi gunakan VPN atau TLS bila melewati jaringan yang tidak sepenuhnya dipercaya.
+Pastikan MinIO sehat dan endpoint LAN dapat dijangkau dari Server 1. Port 19000 adalah S3 API; console tidak perlu dibuka ke LAN.
 
-## Aktifkan pengiriman dari primary
+## Aktifkan sync demo di Server 1
 
-Di `.env` primary, isi `DR_STANDBY_ENDPOINT` dengan `http://IP_STANDBY:19000`, serta samakan access key, secret key, dan bucket dengan `.env` standby. Kemudian rebuild/aktifkan backup daemon:
+1. Pada `.env` Server 1 isi endpoint PC lab dan kredensial tujuan. Contoh:
+
+```dotenv
+DR_STANDBY_ENDPOINT=http://192.168.1.50:19000
+DR_STANDBY_ALLOW_HTTP=true
+```
+
+Gunakan IP PC lab yang sebenarnya. Access key, secret key, dan bucket harus cocok dengan konfigurasi MinIO Server 2. Jangan kirim nilai rahasia ke chat atau commit.
+
+2. Dari root repo Server 1, validasi konfigurasi dan aktifkan overlay demo:
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build backup
+docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.cluster-demo.yml -f docker-compose.dr-demo.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.cluster-demo.yml -f docker-compose.dr-demo.yml up -d --build db minio backup backend frontend edge
 ```
 
-Job mengirim dump terenkripsi terbaru dan objek bucket aplikasi ke MinIO standby setiap lima menit. Pantau tanpa menampilkan `.env` atau secret:
+Overlay ini mengubah hanya proses `backup` agar mengambil snapshot dan mengirimkannya berkala. Layanan aplikasi, DB, dan CDN tetap berjalan seperti biasa.
+
+3. Pantau log dan tunggu baris `[UAS-DR] Siklus berhasil`. Jangan matikan Server 1 jika ada siklus gagal:
 
 ```powershell
-docker compose logs --tail 100 backup
+docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.cluster-demo.yml -f docker-compose.dr-demo.yml logs --tail 100 backup
 ```
 
-Untuk mengisi snapshot pertama tanpa menunggu jadwal enam jam:
+Sesudah membuat data uji di web, tunggu minimal satu siklus **berhasil setelah data dibuat**. Untuk mengambil snapshot/sync langsung sebelum shutdown, jalankan:
 
 ```powershell
-docker compose exec backup /scripts/dump_logis.sh
-docker compose exec backup /scripts/sync_standby.sh
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\prepare-dr-demo.ps1
 ```
 
-## Saat primary gagal: promosi standby
+Skrip keluar dengan error bila dump, mirror objek, atau upload standby gagal. Catat timestamp keberhasilan dan data uji. Tetap tunggu sampai log menunjukkan siklus sukses setelah entri terakhir.
 
-1. Pastikan primary benar-benar mati atau terisolasi dari pengguna dan jaringan aplikasi. Jangan jalankan dua primary yang menerima penulisan bersamaan.
-2. Pada standby, nyalakan database, storage, dan backup service:
+## Uji pemulihan di Server 2
+
+1. Matikan/isolasi Server 1 setelah bukti siklus terakhir disimpan. Ini mencegah dua server menerima penulisan bersamaan.
+2. Pada Server 2, nyalakan database, MinIO, dan backup tool:
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.standby.yml up -d db minio backup
+docker compose -f docker-compose.yml -f docker-compose.standby.yml ps
 ```
 
-3. Periksa bahwa service sehat. Lalu jalankan restore **hanya pada standby**. Skrip akan mengganti database `telemed` standby dari dump terakhir dan memirror objek chat; database yang ada pada standby akan dihapus terlebih dahulu.
+3. Pulihkan snapshot terbaru **di Server 2 saja**. Perintah ini mengganti database `telemed` lokal Server 2:
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.standby.yml exec -e FAILOVER_CONFIRM=YES backup /scripts/failover_restore.sh
 ```
 
-4. Jika restore sukses, jalankan aplikasi di standby:
+4. Jalankan aplikasi pada Server 2:
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.standby.yml up -d --build backend frontend
+docker compose -f docker-compose.yml -f docker-compose.standby.yml up -d backend frontend edge
+docker compose -f docker-compose.yml -f docker-compose.standby.yml ps
 ```
 
-5. Akses `http://IP_STANDBY:8080`, validasi login, konsultasi/rekam medis, dan gambar chat. Catat waktu mulai outage, waktu layanan pulih, waktu snapshot dump, serta objek/data yang hilang. RTO/RPO adalah hasil pengukuran drill, bukan angka yang dijamin konfigurasi.
+5. Buka `http://IP_SERVER_2:8080`, login, lalu validasi data uji terakhir dan lampiran chat. Bandingkan data dengan catatan Server 1. Catat waktu outage, waktu layanan pulih, timestamp dump yang direstore, dan baris/objek yang hilang bila ada. Hasil uji ini adalah **DR restore manual dengan snapshot berkala**; jangan sebut synchronous replication atau zero data loss.
 
-## Catatan beban dan kapasitas
+## Kembali ke mode normal
 
-Mode default autoscaler membatasi backend ke dua replika untuk laptop 8 GB. Pengujian mengikuti target praktikum 10, 100, 500, dan 1000 VU. Generator dapat dijalankan pada laptop berbeda dari host aplikasi agar konsumsi sumber daya keduanya tidak saling mengganggu. Contoh:
+Untuk menghentikan loop demo dan kembali ke backup berkala normal, jalankan dari Server 1:
 
 ```powershell
-.\run_stress.ps1 -BaseUrl http://IP_HOST_APLIKASI:8080 -Levels 10,100,500,1000 -Hold 1m
+docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.cluster-demo.yml up -d --force-recreate backup
 ```
 
-Ekspos aplikasi ke jaringan hanya pada LAN tepercaya dan atur firewall.
+Jangan hapus volume database atau backup sebagai bagian dari prosedur ini.

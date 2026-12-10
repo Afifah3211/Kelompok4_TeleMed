@@ -194,6 +194,19 @@ def get_shards():
     }
 
 
+@app.post("/reset")
+def reset_demo():
+    """Clear only synthetic rows in this isolated shard-demo database."""
+    with STATE_LOCK:
+        for host in SHARD_HOSTS:
+            with connect(host) as conn:
+                conn.execute("DELETE FROM patient_records")
+        state["active_shards"] = 1
+        state["next_patient_id"] = 1
+        save_state()
+    return {"reset": True, "active_shards": 1, "total_records": 0}
+
+
 @app.post("/patients")
 def create_patient(record: PatientRecord):
     with STATE_LOCK:

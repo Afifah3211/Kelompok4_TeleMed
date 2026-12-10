@@ -16,7 +16,9 @@ The router assigns records with (patient_id - 1) % active_shards. It adds a
 shard when the average exceeds three records per active shard. It removes a
 shard when the total count falls below the one-record-per-remaining-shard
 threshold. Each change rebalances records before updating the active topology.
-The topology and ID counter persist in a local Docker volume.
+The topology and ID counter persist in a local Docker volume. The demo script
+resets only its synthetic `patient_records` tables before each run, so it can be
+repeated safely without touching TeleMed's clinical database or Docker volumes.
 
 This is a single-host sharding exercise. It does not shard the application's
 existing clinical tables, and the three shard containers are not replicas on

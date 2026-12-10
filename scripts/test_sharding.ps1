@@ -9,6 +9,8 @@ param(
 $ErrorActionPreference = "Stop"
 if ($RecordCount -lt 7) { throw "RecordCount minimal 7 agar skala tiga shard dapat terpicu." }
 $base = $BaseUrl.TrimEnd('/')
+$reset = Invoke-RestMethod -Method Post -Uri "$base/reset"
+Write-Host "Demo direset: active=$($reset.active_shards), records=$($reset.total_records) (hanya database sintetis shard-demo)."
 $initial = Invoke-RestMethod -Method Get -Uri "$base/shards"
 if ($initial.total_records -ne 0 -or $initial.active_shards -ne 1) {
   throw "Shard demo harus mulai kosong pada satu shard. Status awal: $($initial.total_records) data, $($initial.active_shards) shard."
