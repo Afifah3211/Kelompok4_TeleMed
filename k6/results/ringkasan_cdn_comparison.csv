@@ -1,0 +1,2 @@
+VU,CDN_p95_ms,CDN_avg_ms,Direct_p95_ms,Direct_avg_ms,CDN_Throughput_rps,Direct_Throughput_rps,CDN_Error_pct,Direct_Error_pct,Cache_HIT_pct
+10,4.7,2.99,4.91,2.42,20.91,20.91,0,0,99.88

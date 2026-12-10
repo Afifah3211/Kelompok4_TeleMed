@@ -223,7 +223,7 @@ docker compose exec backup cat /backups/check.log
 
 ## 📈 Autoscaling & Dynamic Load Balancing
 
-Backend didesain sepenuhnya *stateless* sehingga dapat direplikasi secara horizontal:
+Backend memakai JWT stateless (saat `JWT_STATELESS_AUTH=true`) sehingga token dapat divalidasi oleh replika backend dengan secret yang sama:
 - **DNS Round-Robin Load Balancing**: Nginx frontend mengarahkan trafik `/api/` ke service `backend:8000` menggunakan resolver Docker internal `127.0.0.11` dengan TTL `valid=5s`.
 - **Autoscaler Script (`scripts/autoscale.sh`)**: Berjalan di host/WSL untuk memantau rata-rata CPU container relatif terhadap limit (`cpus: 0.5`) dan menambah/mengurangi replika. Default `MIN=1`, `MAX=2` agar ringan untuk laptop 8 GB; host lebih besar dapat menaikkan batas berdasarkan pengukuran.
 
@@ -232,13 +232,49 @@ Backend didesain sepenuhnya *stateless* sehingga dapat direplikasi secara horizo
 chmod +x scripts/*.sh
 ./scripts/autoscale.sh
 ```
+Di Windows PowerShell, jalankan runner native ini pada terminal terpisah:
+```powershell
+.\scripts\autoscale.ps1 -MinReplicas 1 -MaxReplicas 5
+```
 
 ### 2. Menguji Load Balancing:
 Skrip demo akan mengirimkan 30 request berturut-turut ke endpoint `/api/health` dan menampilkan distribusi trafik ke masing-masing container instance:
 ```bash
 ./scripts/demo_loadbalancing.sh
 ```
+Frontend sekarang berada di belakang HAProxy edge; untuk mencoba lima frontend worker:
+```powershell
+docker compose up -d --scale frontend=5 frontend
+.\scripts\test_frontend_lb.ps1 -MinimumWorkers 2
+```
+Rate limit API memakai Redis primary, dan Redis replica menerima replikasi data. Keduanya berada di jaringan Compose internal.
+### 3. Memeriksa token login lintas replika:
+Untuk skenario failover backend, aktifkan `JWT_STATELESS_AUTH=true` dan gunakan `JWT_SECRET` yang sama pada semua replika. Atur masa berlaku token singkat, misalnya `JWT_EXPIRES=15m`; perubahan status akun baru berlaku setelah token kedaluwarsa. Setelah login, skrip berikut memakai JWT yang sama untuk semua request dan memastikan setidaknya dua replika merespons:
+```powershell
+.\scripts\test_stateless_auth.ps1 -MinimumInstances 2
+```
+Jika ingin memeriksa hingga lima replika, skalakan backend ke lima container dan jalankan autoscaler dengan `MAX=5`. Verifikasi jumlah container lewat `docker compose ps backend` sebelum menyimpulkan worker 4 dan 5 aktif.
 *Dokumentasi lengkap mengenai formula metrik, cooldown flapping, dan perbandingan dengan Kubernetes HPA dapat dibaca pada [AUTOSCALING.md](AUTOSCALING.md).*
+
+### Local shard dan monitoring demo
+Tiga database shard dan shard router tersedia sebagai profile terpisah agar tidak menambah beban pada penggunaan normal:
+```powershell
+docker compose --profile architecture-demo up -d --build shard-router
+.\scripts\test_sharding.ps1
+```
+Demo menyimpan data sintetis terpisah dari tabel klinis utama. Router memakai hash `patient_id`, memindahkan data saat aktif dari satu menjadi tiga shard, lalu menurunkannya lagi setelah data uji dihapus. Detail dan batasan ada di [SHARDING_LOCAL.md](SHARDING_LOCAL.md).
+
+Prometheus dan cAdvisor dapat dinyalakan secara lokal dengan:
+```powershell
+docker compose --profile monitoring up -d prometheus cadvisor
+```
+Prometheus tersedia di `http://localhost:9090`.
+
+### Hasil verifikasi lokal yang tersedia
+- Uji CDN melalui HAProxy: 10 VU, 565/565 pemeriksaan sukses, cache hit 563/565 (99,6%), p95 4,3 ms. Ini menguji cache CDN lokal MinIO/Nginx, bukan distribusi CDN publik.
+- Uji autoscale 1000 VU sebelumnya berhasil mencapai 1000 VU dengan error rate sekitar 0,05%, tetapi p95 sekitar 5,98 detik dan melewati target 2 detik. Uji ini tidak membuktikan kapasitas untuk 1000 pengguna aktif nyata secara berkelanjutan.
+- Uji worker dan stateless login lintas replika dilakukan lokal; lihat skrip di atas. Status live perlu diperiksa lagi saat Docker Desktop dapat diakses.
+- Uji sharding otomatis hanya berjalan pada data sintetis di tiga PostgreSQL lokal. Tabel klinis aplikasi belum dipindahkan ke shard.
 
 ---
 
@@ -303,8 +339,8 @@ Secara jujur dan transparan, arsitektur sistem memiliki batasan operasional beri
    Skrip autoscaler dieksekusi dari host laptop pengembang dan bergantung pada terminal yang aktif, bukan control plane mandiri di dalam cluster terdistribusi.
 4. **Kapasitas Komputasi Fisik Host**:
    Meskipun backend dapat di-scale hingga 5 replika dengan batas 0.5 CPU per container, seluruh container tersebut tetap berbagi inti CPU fisik dan memori RAM yang sama pada laptop pengembang.
-5. **SlowAPI Rate Limiter Bersifat In-Memory**:
-   Rate limiter slowapi beroperasi secara in-memory per replika container (tidak menggunakan Redis terpusat), sehingga pada beban terdistribusi, kuota request dihitung independen pada masing-masing instance.
+5. **Redis Belum High Availability Lintas Host**:
+   Rate limit memakai Redis primary dengan replica lokal. Keduanya masih berada pada satu laptop; belum ada Sentinel/auto-promosi atau replikasi ke Server 2, sehingga belum menjadi HA lintas mesin.
 6. **Snapshot Volume Mingguan Belum Terotomatisasi**:
    Pencadangan snapshot volume disk belum diotomatisasi di dalam container backup karena memerlukan akses langsung ke socket Docker host (`/var/run/docker.sock`), yang dihindari demi mematuhi prinsip isolasi keamanan container.
 

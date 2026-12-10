@@ -5,7 +5,7 @@
 // Jalankan:
 //   docker run --rm --network telemed_net \
 //     -v "$(pwd)/k6:/k6" \
-//     -e BASE_URL=http://frontend:8080 \
+//     -e BASE_URL=http://edge:8080 \
 //     -e MINIO_URL=http://minio:9000 \
 //     -e VUS=100 -e TAG=cdn \
 //     grafana/k6 run /k6/stress_cdn.js
@@ -15,7 +15,7 @@ import { check, sleep } from 'k6';
 import { Rate, Trend, Counter } from 'k6/metrics';
 import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.2/index.js';
 
-const BASE_URL    = __ENV.BASE_URL   || 'http://frontend:8080';
+const BASE_URL    = __ENV.BASE_URL   || 'http://edge:8080';
 const MINIO_URL   = __ENV.MINIO_URL  || 'http://minio:9000';
 const VUS         = parseInt(__ENV.VUS  || '100');
 const RAMP        = __ENV.RAMP        || '20s';
@@ -37,6 +37,17 @@ const cacheMisses   = new Counter('cdn_cache_misses');
 const cdnRequests   = new Counter('cdn_requests');
 const directRequests = new Counter('direct_minio_requests');
 
+function nextBookingTime() {
+  const scheduledAt = new Date(Date.now() + 2 * 86400000);
+  scheduledAt.setSeconds(0, 0);
+  const minutesToNextSlot = (30 - (scheduledAt.getMinutes() % 30)) % 30;
+  scheduledAt.setMinutes(scheduledAt.getMinutes() + minutesToNextSlot);
+  // Give each benchmark launch a different day so reruns do not collide with
+  // the previous synthetic booking for the same patient and doctor.
+  scheduledAt.setUTCDate(scheduledAt.getUTCDate() + (Math.floor(Date.now() / 60000) % 365));
+  return scheduledAt.toISOString();
+}
+
 export const options = {
   stages: [
     { duration: RAMP, target: VUS },
@@ -44,10 +55,11 @@ export const options = {
     { duration: '10s', target: 0 },
   ],
   thresholds: MODE === 'direct'
-    ? { direct_minio_error_rate: ['rate<0.02'] }
+    ? { direct_minio_error_rate: ['rate<0.02'], checks: ['rate>0.98'] }
     : {
         cdn_proxy_latency: ['p(95)<500'],
         cdn_error_rate: ['rate<0.02'],
+        checks: ['rate>0.98'],
       },
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
 };
@@ -70,7 +82,7 @@ export function setup() {
 
   // Create a real consultation context so the tested attachment follows
   // the same authorization flow as the patient and assigned doctor.
-  const scheduledAt = new Date(Date.now() + 2 * 86400000).toISOString();
+  const scheduledAt = nextBookingTime();
   const bookingResp = http.post(
     `${BASE_URL}/api/consultations`,
     JSON.stringify({
@@ -131,17 +143,21 @@ export default function (data) {
     const res = http.get(BASE_URL + data.cdnUrl, { tags: { scenario: "cdn_proxy" } });
     cdnRequests.add(1);
     cdnLatency.add(res.timings.duration);
-    const ok = res.status === 200;
+    const hasNodeHeader = Boolean(res.headers["X-Cdn-Node"]);
+    const cacheStatus = res.headers["X-Cache-Status"];
+    const hasCacheHeader = ["HIT", "MISS"].includes(cacheStatus);
+    const fast = res.timings.duration < 500;
+    const ok = res.status === 200 && hasNodeHeader && hasCacheHeader && fast;
     check(res, {
       "CDN proxy status 200": (r) => r.status === 200,
-      "CDN header ada": (r) => r.headers["X-CDN-Node"] !== undefined,
-      "Cache status ada": (r) => ["HIT", "MISS"].includes(r.headers["X-Cache-Status"]),
-      "CDN response < 500ms": (r) => r.timings.duration < 500,
+      "CDN header ada": () => hasNodeHeader,
+      "Cache status ada": () => hasCacheHeader,
+      "CDN response < 500ms": () => fast,
     });
     cdnErrorRate.add(!ok);
     if (ok) filesServed.add(1);
-    if (res.headers["X-Cache-Status"] === "HIT") cacheHits.add(1);
-    if (res.headers["X-Cache-Status"] === "MISS") cacheMisses.add(1);
+    if (cacheStatus === "HIT") cacheHits.add(1);
+    if (cacheStatus === "MISS") cacheMisses.add(1);
   }
   sleep(0.3);
 }

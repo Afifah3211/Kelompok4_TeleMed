@@ -8,7 +8,7 @@ import { check, sleep } from 'k6';
 import { Rate, Trend, Counter } from 'k6/metrics';
 import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.2/index.js';
 
-const BASE_URL = __ENV.BASE_URL || 'http://frontend:8080';
+const BASE_URL = __ENV.BASE_URL || 'http://edge:8080';
 const VUS = parseInt(__ENV.VUS || '10');
 const RAMP = __ENV.RAMP || '30s';
 const HOLD = __ENV.HOLD || '1m';
@@ -75,6 +75,15 @@ function get(path, token, name) {
   return res;
 }
 
+function uniqueBookingTime(vu, iteration) {
+  const scheduledAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  scheduledAt.setUTCHours(12, 0, 0, 0);
+  // Keep each synthetic booking on a unique, valid half-hour slot. The API
+  // rejects seconds and concurrent bookings for the same patient/doctor slot.
+  scheduledAt.setUTCDate(scheduledAt.getUTCDate() + vu * 1001 + iteration);
+  return scheduledAt.toISOString();
+}
+
 export default function (tokens) {
   // Deterministic distribution makes test runs repeatable without a PRNG.
   const roll = ((__VU * 31 + __ITER * 17) % 100) / 100;
@@ -107,8 +116,8 @@ export default function (tokens) {
     // WRITE: booking konsultasi (menulis ke PostgreSQL)
     const body = JSON.stringify({
       doctor_id: 1,
-      scheduled_at: new Date(Date.now() + 86400000).toISOString(),
-      type: 'Video Telekonsultasi',
+      scheduled_at: uniqueBookingTime(__VU, __ITER),
+      type: 'Video Call',
       complaint: 'k6 load test',
     });
     const res = http.post(`${BASE_URL}/api/consultations`, body,

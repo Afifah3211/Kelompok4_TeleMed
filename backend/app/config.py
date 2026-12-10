@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     PGPASSWORD: str
     PGDATABASE: str = "telemed"
     PG_POOL_MAX: int = 10
+    RATE_LIMIT_STORAGE_URI: str = "memory://"
 
     JWT_SECRET: str
     JWT_EXPIRES: str = "8h"

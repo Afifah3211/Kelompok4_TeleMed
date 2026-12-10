@@ -1,0 +1,96 @@
+<#
+Windows PowerShell runner for the Docker Compose backend autoscaler.
+Example: .\scripts\autoscale.ps1 -MinReplicas 1 -MaxReplicas 5
+#>
+param(
+  [string]$Service = "backend",
+  [int]$MinReplicas = 1,
+  [int]$MaxReplicas = 2,
+  [double]$UpThreshold = 60,
+  [double]$DownThreshold = 20,
+  [int]$IntervalSeconds = 10,
+  [int]$CooldownSeconds = 40,
+  [double]$LimitCpus = 0.5,
+  [int]$DurationSeconds = 0,
+  [string]$LogFile = "autoscale.log"
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$composeFile = Join-Path $root "docker-compose.yml"
+$logPath = if ([IO.Path]::IsPathRooted($LogFile)) { $LogFile } else { Join-Path $root $LogFile }
+
+if ($MinReplicas -lt 1 -or $MaxReplicas -lt $MinReplicas) {
+  throw "Replica bounds tidak valid: MinReplicas harus >= 1 dan MaxReplicas >= MinReplicas."
+}
+if ($IntervalSeconds -lt 1 -or $CooldownSeconds -lt 0 -or $LimitCpus -le 0) {
+  throw "Interval, cooldown, atau limit CPU tidak valid."
+}
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+  throw "Docker CLI tidak ditemukan."
+}
+
+if (-not (Test-Path $logPath)) {
+  "timestamp,replicas,avg_cpu_pct_of_limit,action" | Set-Content -LiteralPath $logPath -Encoding utf8
+}
+
+$lastScale = [DateTimeOffset]::MinValue
+$startedAt = [DateTimeOffset]::Now
+Write-Host "[autoscale] service=$Service min=$MinReplicas max=$MaxReplicas up>$UpThreshold% down<$DownThreshold% interval=$($IntervalSeconds)s"
+
+while ($DurationSeconds -le 0 -or ([DateTimeOffset]::Now - $startedAt).TotalSeconds -lt $DurationSeconds) {
+  $ids = @(& docker compose -f $composeFile ps -q $Service 2>$null)
+  if ($LASTEXITCODE -ne 0 -or $ids.Count -eq 0) {
+    Write-Warning "Belum ada container $Service atau Docker Compose gagal."
+    Start-Sleep -Seconds $IntervalSeconds
+    continue
+  }
+
+  $stats = @(& docker stats --no-stream --format "{{.CPUPerc}}" @ids 2>$null)
+  if ($LASTEXITCODE -ne 0 -or $stats.Count -eq 0) {
+    Write-Warning "Gagal membaca docker stats untuk $Service."
+    Start-Sleep -Seconds $IntervalSeconds
+    continue
+  }
+
+  $cpuValues = foreach ($stat in $stats) {
+    $parsed = 0.0
+    $numeric = ([string]$stat).Trim().TrimEnd('%')
+    if ([double]::TryParse($numeric, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)) {
+      $parsed
+    }
+  }
+  if (-not $cpuValues) {
+    Write-Warning "Tidak ada nilai CPU valid dari docker stats."
+    Start-Sleep -Seconds $IntervalSeconds
+    continue
+  }
+
+  $replicas = $ids.Count
+  $averageCpu = (($cpuValues | Measure-Object -Average).Average / $LimitCpus)
+  $action = "hold"
+  $target = $replicas
+  $cooldownElapsed = ([DateTimeOffset]::Now - $lastScale).TotalSeconds -ge $CooldownSeconds
+
+  if ($cooldownElapsed) {
+    if ($averageCpu -gt $UpThreshold -and $replicas -lt $MaxReplicas) {
+      $target = $replicas + 1
+      $action = "scale_out"
+    } elseif ($averageCpu -lt $DownThreshold -and $replicas -gt $MinReplicas) {
+      $target = $replicas - 1
+      $action = "scale_in"
+    }
+  }
+
+  $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+  $cpuText = $averageCpu.ToString("0.0", [Globalization.CultureInfo]::InvariantCulture)
+  "$timestamp,$replicas,$cpuText,$action" | Add-Content -LiteralPath $logPath -Encoding utf8
+  Write-Host "[$timestamp] replicas=$replicas avgCPU=$($cpuText)% -> $action"
+
+  if ($target -ne $replicas) {
+    & docker compose -f $composeFile up -d --no-deps --no-recreate --scale "$Service=$target" $Service
+    if ($LASTEXITCODE -ne 0) { throw "Docker Compose gagal mengubah $Service ke $target replika." }
+    $lastScale = [DateTimeOffset]::Now
+  }
+  Start-Sleep -Seconds $IntervalSeconds
+}

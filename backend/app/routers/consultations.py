@@ -41,9 +41,7 @@ async def cleanup_test_consultations(
     current_user: dict[str, Any] = Depends(require_roles("admin")),
 ):
     """Bersihkan rekaman dummy hasil k6 load testing (admin only)."""
-    from app.db import get_db_pool
-    pool = await get_db_pool()
-    async with pool.connection() as conn:
+    async with transaction() as conn:
         async with conn.cursor() as cur:
             await cur.execute(
                 "DELETE FROM consultations WHERE complaint ILIKE '%k6%' OR complaint ILIKE '%load test%'"

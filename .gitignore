@@ -59,4 +59,5 @@ k6/results/*
 !k6/results/.gitkeep
 !k6/results/grafik_*.png
 !k6/results/ringkasan_*.csv
+!k6/results/autoscale_1000_log.csv
 

@@ -10,10 +10,11 @@ param(
   [string]$Tag    = "noscale",
   [string]$Script = "stress.js",
   [string]$Mode   = "cdn",
-  [string]$BaseUrl = "http://frontend:8080",
+  [string]$BaseUrl = "http://edge:8080",
   [string]$MinioUrl = "http://minio:9000",
   [string]$SeedPassword = $env:SEED_PASSWORD,
   [int[]]$Levels  = @(10, 100, 500, 1000),
+  [string]$Ramp   = "30s",
   [string]$Hold   = "1m",
   [int]$CooldownSec = 45
 )
@@ -38,7 +39,7 @@ if ($invalidLevels.Count -gt 0) {
 foreach ($v in $Levels) {
   Write-Host "`n===== $Tag : $v VU | Script: $Script =====" -ForegroundColor Cyan
   $dockerArgs = @("run", "--rm")
-  if ($BaseUrl -eq "http://frontend:8080") {
+  if ($BaseUrl -eq "http://edge:8080") {
     $dockerArgs += @("--network", "telemed_net")
   }
   $dockerArgs += @(
@@ -49,6 +50,7 @@ foreach ($v in $Levels) {
     "-e", "MODE=$Mode",
     "-e", "SEED_PASSWORD=$SeedPassword",
     "-e", "VUS=$v",
+    "-e", "RAMP=$Ramp",
     "-e", "TAG=$Tag",
     "-e", "HOLD=$Hold",
     "-e", "K6_WEB_DASHBOARD=true",
@@ -56,6 +58,9 @@ foreach ($v in $Levels) {
     "grafana/k6", "run", "/k6/$Script"
   )
   & docker @dockerArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "k6 gagal pada level $v VU (exit code $LASTEXITCODE)."
+  }
   Write-Host "Selesai $v VU. Istirahat $CooldownSec detik biar sistem adem..." -ForegroundColor Yellow
   Start-Sleep -Seconds $CooldownSec
 }

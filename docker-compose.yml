@@ -9,6 +9,31 @@
 
 services:
 
+  # External entry point and round-robin load balancer for frontend replicas.
+  edge:
+    image: haproxy:2.9-alpine
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks:
+      - telemed_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64M
+
   # ==========================================================
   # SERVICE 1: FRONTEND (React 19 + Vite -> Nginx)
   # ==========================================================
@@ -18,8 +43,8 @@ services:
       dockerfile: Dockerfile
       target: production
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     depends_on:
       backend:
         condition: service_healthy
@@ -53,12 +78,16 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      RATE_LIMIT_STORAGE_URI: redis://redis-primary:6379/0
     expose:
       - "8000"
     depends_on:
       db:
         condition: service_healthy
       minio:
+        condition: service_healthy
+      redis-primary:
         condition: service_healthy
     volumes:
       - backups:/backups
@@ -80,6 +109,51 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  redis-primary:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    expose:
+      - "6379"
+    volumes:
+      - redis_primary_data:/data
+    networks:
+      - telemed_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
+  redis-replica:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--replicaof", "redis-primary", "6379", "--appendonly", "yes"]
+    expose:
+      - "6379"
+    depends_on:
+      redis-primary:
+        condition: service_healthy
+    volumes:
+      - redis_replica_data:/data
+    networks:
+      - telemed_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
 
   # ==========================================================
   # SERVICE 3: DATABASE (PostgreSQL 16 + WAL Archiving)
@@ -189,6 +263,156 @@ services:
         max-size: "5m"
         max-file: "2"
 
+  # Local three-node shard lab. The app's clinical schema remains on `db`;
+  # this isolated service exercises hash(patient_id), rebalance and auto-resize.
+  shard1:
+    image: postgres:16-alpine
+    profiles: ["architecture-demo"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shard_demo
+      POSTGRES_USER: shard_user
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
+    volumes:
+      - shard1_data:/var/lib/postgresql/data
+    networks:
+      - telemed_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shard_user -d shard_demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 192M
+
+  shard2:
+    image: postgres:16-alpine
+    profiles: ["architecture-demo"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shard_demo
+      POSTGRES_USER: shard_user
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
+    volumes:
+      - shard2_data:/var/lib/postgresql/data
+    networks:
+      - telemed_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shard_user -d shard_demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 192M
+
+  shard3:
+    image: postgres:16-alpine
+    profiles: ["architecture-demo"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shard_demo
+      POSTGRES_USER: shard_user
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
+    volumes:
+      - shard3_data:/var/lib/postgresql/data
+    networks:
+      - telemed_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shard_user -d shard_demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 192M
+
+  shard-router:
+    build:
+      context: ./shard_router
+    profiles: ["architecture-demo"]
+    restart: unless-stopped
+    environment:
+      SHARD_HOSTS: shard1,shard2,shard3
+      SHARD_DB_NAME: shard_demo
+      SHARD_DB_USER: shard_user
+      SHARD_DB_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
+      SHARD_STATE_PATH: /data/sharding.json
+      SCALE_OUT_RECORDS_PER_SHARD: "3"
+      SCALE_IN_RECORDS_PER_SHARD: "1"
+    ports:
+      - "127.0.0.1:8081:8001"
+    volumes:
+      - shard_router_state:/data
+    depends_on:
+      shard1:
+        condition: service_healthy
+      shard2:
+        condition: service_healthy
+      shard3:
+        condition: service_healthy
+    networks:
+      - telemed_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8001/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 192M
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+    networks:
+      - telemed_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=3d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - cadvisor
+    networks:
+      - telemed_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
 # ============================================================
 # SECRETS
 # ============================================================
@@ -204,6 +428,13 @@ volumes:
   wal_archive:
   backups:
   minio_data:
+  redis_primary_data:
+  redis_replica_data:
+  shard1_data:
+  shard2_data:
+  shard3_data:
+  shard_router_state:
+  prometheus_data:
 
 # ============================================================
 # NETWORKS
