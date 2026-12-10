@@ -13,7 +13,7 @@ param(
   [double]$LimitCpus = 0.5,
   [int]$DurationSeconds = 0,
   [string]$LogFile = "autoscale.log",
-  [string[]]$ComposeFiles = @("docker-compose.yml", "docker-compose.dev.yml", "docker-compose.cluster-demo.yml")
+  [string[]]$ComposeFiles = @("docker-compose.yml", "docker-compose.dev.yml")
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,6 +38,15 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   throw "Docker CLI tidak ditemukan."
 }
 
+$configOutput = & docker compose @composeArgs config --quiet 2>&1
+if ($LASTEXITCODE -ne 0) {
+  throw "Konfigurasi Docker Compose gagal: $($configOutput -join ' ')"
+}
+$services = @(& docker compose @composeArgs config --services 2>&1)
+if ($LASTEXITCODE -ne 0 -or $Service -notin $services) {
+  throw "Service '$Service' tidak ditemukan pada file Compose yang dipilih. Service tersedia: $($services -join ', ')"
+}
+
 if (-not (Test-Path $logPath)) {
   "timestamp,replicas,avg_cpu_pct_of_limit,action" | Set-Content -LiteralPath $logPath -Encoding utf8
 }
@@ -47,16 +56,28 @@ $startedAt = [DateTimeOffset]::Now
 Write-Host "[autoscale] service=$Service min=$MinReplicas max=$MaxReplicas up>$UpThreshold% down<$DownThreshold% interval=$($IntervalSeconds)s"
 
 while ($DurationSeconds -le 0 -or ([DateTimeOffset]::Now - $startedAt).TotalSeconds -lt $DurationSeconds) {
-  $ids = @(& docker compose @composeArgs ps -q $Service 2>$null)
-  if ($LASTEXITCODE -ne 0 -or $ids.Count -eq 0) {
-    Write-Warning "Belum ada container $Service atau Docker Compose gagal."
+  $idsOutput = @(& docker compose @composeArgs ps -q $Service 2>&1)
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Gagal membaca container $Service dari Compose: $($idsOutput -join ' ')"
+    Start-Sleep -Seconds $IntervalSeconds
+    continue
+  }
+  $ids = @($idsOutput | Where-Object { $_ -match '^[0-9a-f]{12,64}$' })
+  if ($ids.Count -eq 0) {
+    Write-Warning "Service '$Service' ada di Compose, tetapi belum memiliki container yang berjalan."
     Start-Sleep -Seconds $IntervalSeconds
     continue
   }
 
-  $stats = @(& docker stats --no-stream --format "{{.CPUPerc}}" @ids 2>$null)
-  if ($LASTEXITCODE -ne 0 -or $stats.Count -eq 0) {
-    Write-Warning "Gagal membaca docker stats untuk $Service."
+  $statsOutput = @(& docker stats --no-stream --format "{{.CPUPerc}}" @ids 2>&1)
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Gagal membaca CPU container: $($statsOutput -join ' ')"
+    Start-Sleep -Seconds $IntervalSeconds
+    continue
+  }
+  $stats = @($statsOutput | Where-Object { $_ -match '^\s*[0-9]+([.,][0-9]+)?%\s*$' })
+  if ($stats.Count -eq 0) {
+    Write-Warning "Docker tidak mengembalikan nilai CPU yang bisa dibaca untuk $Service."
     Start-Sleep -Seconds $IntervalSeconds
     continue
   }
