@@ -1,0 +1,8 @@
+# Opt-in, resource-light DR demo profile for a trusted private lab LAN.
+# The backup service creates a logical snapshot, encrypts it, and sends it plus
+# MinIO objects to Server 2 periodically. This is asynchronous backup, not HA.
+services:
+  backup:
+    entrypoint: ["/scripts/uas_dr_sync_loop.sh"]
+    environment:
+      DR_DEMO_SYNC_INTERVAL_SECONDS: "30"
