@@ -7,8 +7,8 @@ set -euo pipefail
 
 # Muat environment jika dijalankan dalam sub-shell cron
 if [ -f /etc/environment ]; then
-  # shellcheck disable=SC2046
-  export $(grep -E '^(PG|POSTGRES_|TZ|PATH)' /etc/environment | xargs -d '\n') 2>/dev/null || true
+  source /scripts/load_environment.sh
+  load_cron_environment
 fi
 
 PGHOST="${PGHOST:-db}"

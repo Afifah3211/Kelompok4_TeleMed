@@ -3,8 +3,8 @@
 set -euo pipefail
 
 if [ -f /etc/environment ]; then
-  # Environment values in this project are simple KEY=value entries.
-  export $(grep -E '^(MINIO_|TZ|PATH)' /etc/environment | xargs -d '\n') 2>/dev/null || true
+  source /scripts/load_environment.sh
+  load_cron_environment
 fi
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [SyncMinIO] $*"; }
